@@ -1,0 +1,27 @@
+contract_version: "m1a-detector/0.1.0"
+
+detector:
+  provider: "ultralytics"
+  model_id: "yolo11n.pt"
+  input_size: 640
+  confidence_threshold: 0.10
+  nms_iou_threshold: 0.70
+  class_agnostic_nms: false
+  allowed_class_ids: [0]
+  max_detections: 100
+  device: "auto"
+  half_precision: false
+
+quality:
+  low_score_threshold: 0.25
+  minimum_box_width_px: 12
+  minimum_box_height_px: 24
+  minimum_box_area_px: 576
+  border_clip_fraction_threshold: 0.20
+
+runtime:
+  live_queue_depth: 1
+  stale_after_s_from_capture: 0.20
+  warmup_frames: 3
+  fail_fast_on_invalid_config: true
+

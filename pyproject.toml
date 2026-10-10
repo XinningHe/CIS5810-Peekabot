@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "peekabot-detector"
+version = "0.1.0"
+description = "Peekabot M1A frame detector"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24,<3",
+  "PyYAML>=6,<7",
+]
+
+[project.optional-dependencies]
+yolo = ["ultralytics==8.4.158"]
+video = ["opencv-python>=4.8,<5"]
+test = ["pytest>=8,<9"]
+
+[tool.setuptools.packages.find]
+include = ["peekabot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
