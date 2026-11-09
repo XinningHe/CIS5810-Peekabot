@@ -1,0 +1,37 @@
+contract_version: "m2-identity/0.1.0"
+
+backend:
+  provider: "osnet"
+  model_id: "osnet_x0_25"
+  weights_id: "osnet_x0_25_msmt17"
+  device: "auto"
+  batch_size: 8
+
+crop:
+  horizontal_padding_fraction: 0.05
+  vertical_padding_fraction: 0.02
+  minimum_width_px: 24
+  minimum_height_px: 48
+  minimum_area_px: 2304
+  minimum_detector_score: 0.25
+  maximum_border_clip_fraction: 0.35
+
+matching:
+  similarity: "cosine"
+  # Starting values only; calibrate with project evaluation videos.
+  match_threshold: 0.65
+  ambiguity_margin: 0.05
+  reacquisition_confirmations: 3
+  bound_track_confirmations: 1
+
+gallery:
+  initial_target_size: 5
+  maximum_size: 12
+  update_threshold: 0.80
+  update_minimum_margin: 0.10
+  minimum_update_interval_frames: 5
+
+runtime:
+  stale_after_s_from_capture: 0.30
+  warmup_batches: 1
+  fail_fast_on_invalid_config: true

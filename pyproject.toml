@@ -13,9 +13,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-yolo = ["ultralytics==8.4.158"]
+yolo = [
+  "ultralytics==8.4.158",
+  "lap>=0.5.12,<1",
+]
 video = ["opencv-python>=4.8,<5"]
 test = ["pytest>=8,<9"]
+# Torchreid's setup imports these packages while generating metadata, so they
+# must be installed before the locked source commit. See README.md.
+identity = [
+  "torch>=2.2,<3",
+  "torchvision>=0.17,<1",
+  "Cython>=3,<4",
+  "scipy>=1.11,<2",
+  "h5py>=3,<4",
+  "yacs>=0.1.8,<1",
+  "gdown>=5,<7",
+  "tensorboard>=2.14,<3",
+]
 
 [tool.setuptools.packages.find]
 include = ["peekabot*"]
