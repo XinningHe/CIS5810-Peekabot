@@ -4,6 +4,7 @@ import cv2
 
 from peekabot.detector import DetectorConfig, FramePacket, YoloDetector
 from peekabot.tracker.byte_tracker import PersonTracker
+from peekabot.tracker.motion import predict_motion
 from peekabot.tracker.target_memory import TargetMemory
 
 
@@ -12,10 +13,12 @@ def main():
     detector = None
     target = TargetMemory()
     displayed_tracks = []
+    hidden_until_ns = 0
+    simulated_hidden = False
     window = "Peekabot tracking"
 
     def on_click(event, x, y, flags, param):
-        if event != cv2.EVENT_LBUTTONDOWN:
+        if event != cv2.EVENT_LBUTTONDOWN or simulated_hidden:
             return
 
         # select the smallest box containing the click
@@ -64,11 +67,16 @@ def main():
             result = detector.detect(packet)
             tracks = tracker.update(result)
             displayed_tracks = tracks if tracks is not None else []
-            target.update(tracks)
+            simulated_hidden = packet.t_capture_ns < hidden_until_ns
+            # keep the live track for comparison, but withhold it from target memory
+            target.update([] if simulated_hidden else tracks)
 
             for track in displayed_tracks:
                 selected = track["track_id"] == target.track_id
-                color = (0, 255, 255) if selected else (0, 255, 0)
+                reference = selected and simulated_hidden
+                color = (255, 0, 255) if reference else (
+                    (0, 255, 255) if selected else (0, 255, 0)
+                )
 
                 x1, y1, x2, y2 = [
                     round(value) for value in track["bbox_xyxy"]
@@ -79,7 +87,9 @@ def main():
                 cv2.circle(bgr, (cx, cy), 4, color, -1)
 
                 label = f"ID {track['track_id']}"
-                if selected:
+                if reference:
+                    label += " LIVE REFERENCE"
+                elif selected:
                     label += " TARGET"
 
                 cv2.putText(
@@ -97,9 +107,24 @@ def main():
                 end = tuple(round(v) for v in current["center"])
                 cv2.line(bgr, start, end, (0, 255, 255), 2)
 
+            if target.status == "missing":
+                prediction = predict_motion(target.history, packet.t_capture_ns)
+                if prediction is not None:
+                    center = tuple(round(v) for v in prediction.center)
+                    radius = round(prediction.search_radius_px)
+                    color = (255, 180, 0)
+                    cv2.circle(bgr, center, radius, color, 2)
+                    cv2.drawMarker(bgr, center, color, cv2.MARKER_CROSS, 18, 2)
+                    cv2.putText(
+                        bgr, f"prediction: {prediction.seconds_missing:.2f}s since seen",
+                        (10, bgr.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.55, color, 2,
+                    )
+
+            status = "simulated hidden" if simulated_hidden else target.status
             cv2.putText(
                 bgr,
-                f"target: {target.status} | detector: {result.status.value}",
+                f"target: {status} | detector: {result.status.value}",
                 (10, 25),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.55,
@@ -108,7 +133,7 @@ def main():
             )
             cv2.putText(
                 bgr,
-                "click a person | r: clear selection | q: quit",
+                "click a person | h: hide for 1s | r: reset | q: quit",
                 (10, 48),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.5,
@@ -124,6 +149,9 @@ def main():
                 break
             if key == ord("r"):
                 target.clear()
+                hidden_until_ns = 0
+            if key == ord("h") and target.status == "visible":
+                hidden_until_ns = time.perf_counter_ns() + 1_000_000_000
 
     finally:
         capture.release()
