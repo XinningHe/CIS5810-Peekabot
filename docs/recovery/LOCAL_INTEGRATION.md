@@ -3,7 +3,26 @@
 Integrated the delivery from `~/Downloads/Peekabot_Recovery_Integration` after
 reading HOW_TO_APPLY.md and comparing its patch with the working tree.
 
-## Browser UI follow-up (current)
+## Baseline metrics toolkit (current)
+
+Imported the delivered script, README and 18 tests from the local metrics package,
+then integrated toolkit version 1.0.1 and added validation/packaging regressions.
+The existing perception, tracker, prediction, recovery and UI algorithms are unchanged.
+
+- Full suite: **188 passed**, one optional browser test skipped.
+- Toolkit: 26 stdlib tests plus one real-native-loop/AVI-codec test with synthetic
+  perception and scripted GUI labels. No physical recognition result is claimed.
+- Installed console/module CLI and a clean wheel were tested outside the checkout;
+  score/summary worked without NumPy or OpenCV installed.
+- Native recording saves clean processed frames, overlays, metadata and provenance;
+  independent labels drive scores/forecasts. Missing enrollment, unfinished forecast
+  review, invalid boxes and repeated loss cannot silently count as valid baselines.
+- `baseline_runs/` and `baseline_reports/` are ignored by Git and Docker. No model
+  files, personal footage, labels, result datasets or environments are published.
+- The manual 10-second webcam/review practice remains required before collecting
+  baseline trials. See [toolkit usage](../../peekabot_metrics_toolkit/README.md).
+
+## Browser UI follow-up (before metrics)
 
 The UI changes are on `feature/browser-pipeline-ui`, based on the already
 committed integration `541b450`. One server-owned pipeline now shares camera,

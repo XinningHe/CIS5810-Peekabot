@@ -4,6 +4,8 @@
 venv
 episodes
 recordings
+baseline_runs
+baseline_reports
 .env
 .env.*
 .aws

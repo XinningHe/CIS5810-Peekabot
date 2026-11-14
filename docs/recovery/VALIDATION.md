@@ -1,6 +1,23 @@
 # Recovery validation
 
-## Current browser UI working tree
+## Current metrics-toolkit integration
+
+The toolkit is included on `feature/identity-motion-recovery`. The full suite
+now passes **188 tests**, with one opt-in Chromium test skipped and the existing
+TestClient deprecation warning. Toolkit-specific validation covers **26 stdlib
+unit tests and one actual-native-loop/real-codec integration test** using explicit
+synthetic perception and scripted labels; no physical recognition result is claimed.
+Installed CLI/wheel checks are described in the [toolkit README](../../peekabot_metrics_toolkit/README.md).
+
+A manual 10-second camera/encoder/review-window practice run remains required
+before recording human baseline trials. The recorder uses the standalone native
+pipeline, not an already-running browser worker. Source/algorithms in `peekabot/`
+were not modified for metrics. Outputs under `baseline_runs/` and
+`baseline_reports/` remain ignored. Forecast evaluation requires a finalized
+continuous review; no-enrollment or multiple-loss trials cannot become valid
+recovery baselines. See the toolkit README for exact metric denominators and limits.
+
+## Browser UI integration snapshot (before metrics)
 
 Reviewed November 14, 2026 on `feature/browser-pipeline-ui`, based on `541b450`.
 

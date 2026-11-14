@@ -8,6 +8,8 @@ __pycache__/
 .venv-runtime/
 episodes/
 recordings/
+baseline_runs/
+baseline_reports/
 venv/
 
 # Local credentials; documented example files may be versioned deliberately.

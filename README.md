@@ -342,6 +342,43 @@ The browser creates `episodes/browser-<run-id>.system.jsonl` automatically and
 shares it across all live modules and operator actions. The native alternative
 creates its own independent episode. Raw video is not recorded automatically.
 
+## Baseline recording and metrics
+
+The [metrics toolkit](peekabot_metrics_toolkit/README.md) records the **native**
+pipeline's clean processed video, overlays, timestamped events, and code/config/model
+fingerprints. It then combines those logs with **independent human labels** to
+score recovery, wrong confirmations, coverage, prediction availability, latency,
+and constant-velocity forecast error versus holding the last position.
+
+Stop the browser camera first, then record one trial from the repository root:
+
+```sh
+.venv-runtime/bin/python peekabot_metrics_toolkit/peekabot_metrics.py record --condition short_occlusion --camera 0 --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --stationary-camera
+```
+
+Click your target once; `q` finishes and prints the trial folder. Replace
+`TRIAL_FOLDER` below with that name, and run each command separately:
+
+```sh
+.venv-runtime/bin/python peekabot_metrics_toolkit/peekabot_metrics.py annotate baseline_runs/TRIAL_FOLDER --annotator your-name
+```
+
+```sh
+.venv-runtime/bin/python peekabot_metrics_toolkit/peekabot_metrics.py score baseline_runs/TRIAL_FOLDER
+```
+
+```sh
+.venv-runtime/bin/python peekabot_metrics_toolkit/peekabot_metrics.py summary --root baseline_runs
+```
+
+Recordings/results stay ignored under `baseline_runs/`. Scoring needs only the
+standard library; recording/review need the inference/video environment. The
+optional installed command is `peekabot-metrics` after reinstalling the project.
+Do a **10-second webcam/review practice run** before collecting data. Automated
+codec/annotation tests use synthetic inputs and do not establish real identity
+accuracy. Forecast evaluation requires finalized continuous-visibility labels;
+it does not add a future-path display or change the predictor.
+
 ## Tests
 
 ```sh
@@ -392,7 +429,7 @@ Use one acquisition client at a time.
 
 | Verified | Still needs validation / implementation |
 | --- | --- |
-| **161 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
+| **188 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
 | Actual Chromium dashboard test passed with a synthetic source: enrollment/reference/predictions/clear/stop/simulation | Real selected-person recognition and physical recovery in the browser |
 | Real OSNet CPU warmup and checkpoint checksum passed | Similarity/freshness calibration on project footage |
 | Real HTTP camera smoke: **3 real 1920×1080 frames**, detector OK; token-matched JPEG and Stop cleanup passed | No target was enrolled in that smoke run: identity NOT_ENROLLED, predictions null |
