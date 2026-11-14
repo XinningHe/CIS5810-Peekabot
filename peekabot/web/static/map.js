@@ -120,8 +120,8 @@ function drawMap() {
   marker(
     ctx,
     scene.target,
-    current.state === "TRACK" ? "#7ddbc4" : "#ffe29a",
-    current.state === "TRACK" ? "Confirmed target" : "Supplied target",
+    !current.pipeline && current.state === "TRACK" ? "#7ddbc4" : "#ffe29a",
+    "Supplied world target",
   );
   marker(ctx, current.camera, "#f3f7fc", "Camera");
   const [x, y] = toPixel(current.camera);
@@ -138,14 +138,17 @@ function render(data) {
   element("state").textContent = data.state;
   element("instruction").textContent = data.instruction;
   element("facts").textContent =
-    `Mode: ${data.mode} · target: ${data.target_id || "not selected"} · camera: (${data.camera.x.toFixed(2)}, ${data.camera.y.toFixed(2)}) m`;
+    `Mode: ${data.pipeline ? "live pipeline" : data.mode} · target: ${data.target_id ? (data.pipeline ? "selected person (world position supplied)" : data.target_id) : "not selected"} · camera: (${data.camera.x.toFixed(2)}, ${data.camera.y.toFixed(2)}) m`;
   element("evidence").textContent =
     `Evidence: ${data.last_evidence} · route version: ${data.plan_id}`;
   element("ack").disabled = !data.ack_allowed;
   element("occlude").disabled =
     data.mode !== "simulation" || data.state !== "TRACK";
-  element("select").disabled = !["IDLE", "LOST"].includes(data.state);
+  element("select").disabled = !!data.pipeline || !["IDLE", "LOST"].includes(data.state);
+  element("reset").disabled = !!data.pipeline && ["starting", "running", "stopping"].includes(data.pipeline.status);
+  element("apply").disabled = element("reset").disabled;
   drawMap();
+  if (typeof renderPipeline === "function") renderPipeline(data);
 }
 
 element("select").onclick = () =>

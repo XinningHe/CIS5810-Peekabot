@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Peekabot recovery map",
-    "version": "0.2.0"
+    "title": "Peekabot live pipeline and recovery",
+    "version": "0.3.0"
   },
   "paths": {
     "/healthz": {
@@ -223,6 +223,323 @@
           }
         }
       }
+    },
+    "/api/v1/pipeline/start": {
+      "post": {
+        "summary": "Pipeline Start",
+        "description": "Start real models/camera asynchronously; subsequent polls show readiness/errors.",
+        "operationId": "pipeline_start_api_v1_pipeline_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineStartInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/stop": {
+      "post": {
+        "summary": "Pipeline Stop",
+        "description": "Request release of camera/models; STOPPING never permits another acquisition.",
+        "operationId": "pipeline_stop_api_v1_pipeline_stop_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineCommandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/enroll": {
+      "post": {
+        "summary": "Pipeline Enroll",
+        "description": "Enroll the exact displayed current observation, not a guessed tracker ID.",
+        "operationId": "pipeline_enroll_api_v1_pipeline_enroll_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollmentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/clear": {
+      "post": {
+        "summary": "Pipeline Clear",
+        "description": "Clear reference, identity, predictions, and guidance while keeping the map.",
+        "operationId": "pipeline_clear_api_v1_pipeline_clear_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineCommandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/stationary": {
+      "post": {
+        "summary": "Pipeline Stationary",
+        "description": "Declare camera motion/stationarity and discard previous image velocity.",
+        "operationId": "pipeline_stationary_api_v1_pipeline_stationary_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationaryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/frames/{token}.jpg": {
+      "get": {
+        "summary": "Pipeline Frame",
+        "description": "Serve token-matched JPEG; no cache or substitution with a newer frame.",
+        "operationId": "pipeline_frame_api_v1_pipeline_frames__token__jpg_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/reference/{token}.jpg": {
+      "get": {
+        "summary": "Pipeline Reference",
+        "description": "Serve only the current selected person's reference crop.",
+        "operationId": "pipeline_reference_api_v1_pipeline_reference__token__jpg_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/episode": {
+      "get": {
+        "summary": "Pipeline Episode",
+        "description": "Download this run's flushed system metadata, not raw RGB or human labels.",
+        "operationId": "pipeline_episode_api_v1_pipeline_episode_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -253,6 +570,37 @@
         ],
         "title": "AckInput",
         "description": "Acknowledgment for exactly one route version and waypoint index."
+      },
+      "EnrollmentInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "frame_token": {
+            "type": "string",
+            "title": "Frame Token"
+          },
+          "track_id": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Track Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "frame_token",
+          "track_id"
+        ],
+        "title": "EnrollmentInput",
+        "description": "Identify the exact frame/track shown when the user clicked."
       },
       "EvidenceInput": {
         "properties": {
@@ -299,6 +647,94 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "PipelineCommandInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id"
+        ],
+        "title": "PipelineCommandInput",
+        "description": "Run and selection generation guards for browser pipeline mutations."
+      },
+      "PipelineStartInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "webcam",
+              "video"
+            ],
+            "title": "Source",
+            "default": "webcam"
+          },
+          "camera": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Camera",
+            "default": 0
+          },
+          "video_path": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Video Path",
+            "default": ""
+          },
+          "checkpoint": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Checkpoint",
+            "default": ".venv-runtime/models/osnet_x0_25_msmt17.pth"
+          },
+          "detector_config": {
+            "type": "string",
+            "title": "Detector Config",
+            "default": "configs/detector_baseline.yaml"
+          },
+          "identity_config": {
+            "type": "string",
+            "title": "Identity Config",
+            "default": "configs/identity_baseline.yaml"
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "cpu",
+              "auto",
+              "mps"
+            ],
+            "title": "Device",
+            "default": "cpu"
+          },
+          "stationary": {
+            "type": "boolean",
+            "title": "Stationary",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch"
+        ],
+        "title": "PipelineStartInput",
+        "description": "Explicitly start a server-side source with real inference and a fresh log."
       },
       "PointInput": {
         "properties": {
@@ -446,6 +882,31 @@
         "type": "object",
         "title": "SessionInput",
         "description": "New session configuration; unspecified fields use these defaults."
+      },
+      "StationaryInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "stationary": {
+            "type": "boolean",
+            "title": "Stationary"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "stationary"
+        ],
+        "title": "StationaryInput",
+        "description": "Operator declaration, not a camera-motion estimate."
       },
       "ValidationError": {
         "properties": {

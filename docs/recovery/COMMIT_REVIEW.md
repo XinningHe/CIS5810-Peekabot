@@ -1,4 +1,9 @@
-# Feature-branch commit review
+# Historical feature-branch commit review
+
+> This records the pre-browser integration review, subsequently included in
+> commit `541b450`. Its main-branch/status/manifest/test fingerprint describe
+> that earlier snapshot, not the current UI branch. See
+> [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md) for the browser changes.
 
 Reviewed November 14, 2026. No staging, branch switch, commit, or push performed.
 

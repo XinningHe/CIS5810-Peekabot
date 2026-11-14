@@ -32,8 +32,9 @@ class EpisodeLog:
     def write(self, kind, *, t_capture_ns=None, frame_id=None, **payload):
         """Record a JSONL event; use current frame context for nested operations.
 
-        The client calls this sequentially on one thread. No images/embeddings
-        are accepted by the serializer; human outcome labels use a sidecar.
+        Callers serialize writes: the native loop or browser session control
+        lock owns ordering. No images/embeddings are accepted by the serializer;
+        human outcome labels use a sidecar.
         """
         if kind in ("ground_truth", "outcome", "annotation"):
             raise ValueError("Write outcome annotations to a separate file")

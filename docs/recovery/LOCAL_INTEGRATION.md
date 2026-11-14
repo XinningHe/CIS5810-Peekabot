@@ -3,7 +3,26 @@
 Integrated the delivery from `~/Downloads/Peekabot_Recovery_Integration` after
 reading HOW_TO_APPLY.md and comparing its patch with the working tree.
 
-## Merge decisions
+## Browser UI follow-up (current)
+
+The UI changes are on `feature/browser-pipeline-ui`, based on the already
+committed integration `541b450`. One server-owned pipeline now shares camera,
+real models, identity/motion bridges, controller, map, and episode log with the
+browser dashboard. The standalone native client remains an alternative.
+
+- **161 Python tests passed**; one opt-in Chromium test skipped by default.
+- Actual Chromium dashboard test passed with an explicit synthetic source.
+- JavaScript frame/selection/prediction guards passed.
+- Real camera/HTTP smoke fetched three 1920×1080 JPEG frames, detector OK,
+  then stopped/released resources. No target enrolled; no physical recovery claim.
+- Recorded-video identity, real selected-target browser recovery, pixel-map
+  calibration, and Docker runtime remain unvalidated.
+- Source and API comments, README architecture/reading guide, OpenAPI and generated
+  interface reference are updated. Logs, weights, environments and screenshots remain local.
+- Implementation was prepared and reviewed before publication. See
+  [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md).
+
+## Earlier merge decisions
 
 - Applied compatible patch entries without staging, committing, or pushing.
 - Retained the existing recovery contracts, geometry, planning, and viewpoints:
@@ -19,7 +38,7 @@ reading HOW_TO_APPLY.md and comparing its patch with the working tree.
 - Added the controller, tracker bridge, REST map, supervisor replanning,
   service tests, packaging, integration scripts, and documentation.
 
-## Local validation
+## Earlier local validation
 
 - Created .venv and installed the web/test extras (Python 3.13).
 - Full pytest suite: **109 passed**, one TestClient deprecation warning.

@@ -1,5 +1,15 @@
 # Identity, motion, and recovery integration
 
+## Browser startup (recommended)
+
+The real pipeline is now integrated into the browser. Start the server with
+`.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1`,
+open http://localhost:8000, click Start real pipeline, and click a current person
+box to enroll. Video, identity/reference, prediction, supervisor, supplied map,
+and episode log share one backend session. See [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md)
+for the complete browser contract and current validation. The native CLI below
+remains a standalone alternative; do not run both camera clients together.
+
 ## Source inspection
 
 `git fetch origin` refreshed the remote references without changing branches.
@@ -44,10 +54,11 @@ The compatible TargetMemory changes retain its legacy methods.
    dimension mismatch. Predictions outside the image retain their numeric
    value; rendering does not clamp or convert them into map positions.
 
-The native video client owns one external-mode RecoveryController, verifier,
-predictor adapter, and log. Its supervisor and plans run in this process.
-The existing browser map service and legacy operator-approval webcam example
-remain separate entry points; they do not display this client's predictions.
+The native video client owns its own external-mode RecoveryController, verifier,
+predictor adapter, and log. The browser now has an equivalent shared session
+using these same bridges; it displays its own worker's video/predictions and
+controller state. It does not attach to a separately running native client.
+The older operator-approval example remains a separate legacy entry point.
 
 Prediction requires an explicitly declared stationary camera. Default is off.
 Press `m` before moving the camera; press `s` only once it is stationary again.
@@ -162,10 +173,12 @@ not label their own recovery decisions as ground-truth success.
   NOT_ENROLLED and predictions were null. This is an acquisition/inference smoke
   check, not validated person recognition or physical recovery.
 - Real recorded-video recognition, selected-target webcam recovery, and visual
-  inspection of the interactive window remain unvalidated. No recording was
+  inspection of the standalone native window remain unvalidated. The newer
+  browser dashboard passed an actual Chromium test with a synthetic source. No recording was
   manufactured to stand in for the missing evaluation video.
 - Map conversion/calibration remains absent; all world positions stay supplied.
-- Node/browser and Docker runtime checks retain their previous limitations.
+- Docker runtime remains unvalidated. Node and the new actual-Chromium
+  synthetic-source dashboard test now pass; see the browser integration guide.
 
 Rerun tests with `.venv-runtime/bin/python -m pytest`. Tests serving local HTTP
 need local socket access. Pytest uses importlib mode because upstream identity

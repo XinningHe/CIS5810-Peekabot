@@ -1,29 +1,34 @@
 # Recovery validation
 
-## Current working tree
+## Current browser UI working tree
 
-The merged identity/motion/recovery tree passed **151 Python tests** with one
-TestClient deprecation warning. The live HTTP recovery check also passed.
-These were rerun for the feature-branch commit review on November 14, 2026.
+Reviewed November 14, 2026 on `feature/browser-pipeline-ui`, based on `541b450`.
 
-- Real OSNet CPU warmup and checkpoint checksum were verified.
-- The CPU webcam smoke acquired three real 1920×1080 frames, detector OK.
-  No target was enrolled: identity NOT_ENROLLED and predictions null. Webcam
-  selected-person identity accuracy and physical recovery remain unvalidated.
-- Recorded-video recognition/occlusion recovery is unvalidated: no recording
-  exists yet. Synthetic contract tests are not real recognition evaluation.
-- Docker Compose configuration is validated; Docker image build/runtime is
-  unvalidated because the daemon was unavailable.
-- Actual browser rendering, permissions, and interactive behavior remain
-  unvalidated. Earlier delivery-side Node/DOM checks are historical evidence;
-  Node/browser checks were not rerun in this local environment.
-- Pixel-to-map conversion and camera localization are not implemented. Supplied
-  map geometry and stationary world target remain unchanged.
+| Check | Result / scope |
+| --- | --- |
+| Full Python suite | **161 passed**, one opt-in browser test skipped, one TestClient deprecation warning |
+| Actual Chromium dashboard | **Passed** with explicitly synthetic source/embeddings: frame rendering, click enrollment, reference, TRACK, prediction, moving/stationary, clear, stop and simulation switching |
+| JavaScript unit checks | **Passed** token pairing, delayed image guards, pixel scaling, dimension mismatch, stale-frame indication, prediction clearing and stopped-click rejection |
+| Real HTTP camera/models | **Passed** three real 1920×1080 frames with detector OK, exact JPEG fetches, unchanged supplied target, and Stop cleanup |
+| Real identity in hardware smoke | **Not enrolled**; no automatic approval or identity accuracy claim; predictions null |
+| Existing map HTTP recovery | See latest browser integration report; simulation remains independently testable |
+| Docker | Compose configuration validated; Docker image build/runtime unvalidated |
 
-Local run logs under `validation/` are ignored and excluded from the proposed
-commit. [LOCAL_INTEGRATION.md](LOCAL_INTEGRATION.md) and
-[IDENTITY_MOTION_STARTUP.md](IDENTITY_MOTION_STARTUP.md) describe the merged
-tree; the following results describe the original recovery delivery only.
+Real selected-person webcam identity/occlusion recovery, recorded-video
+recognition and physical route execution remain unvalidated. No project
+evaluation recording exists. The actual Chromium test validates browser
+rendering and interactive controls with test fixtures; it does not establish
+real identity accuracy or physical recovery. Browser capture is server-side,
+so browser `getUserMedia` permissions are not part of this path.
+
+Pixel-to-map conversion, camera localization and moving-target world prediction
+remain absent. The supplied map and stationary target are preserved. The UI
+labels stale frames without replacing the verifier's original evidence.
+
+Local `validation/` screenshots/diffs/logs and `episodes/` metadata are ignored
+and excluded from the commit. [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md)
+contains exact startup commands, the live HTTP contract, and validation scope.
+The following older results describe the original recovery delivery only.
 
 ## Historical delivery validation
 

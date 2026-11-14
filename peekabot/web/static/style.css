@@ -35,6 +35,27 @@ main {
   grid-template-columns: 1fr 1fr;
   gap: 20px;
 }
+[hidden] { display: none !important; }
+.live-panel { grid-column: 1; }
+.evidence-panel { grid-column: 2; }
+.source-controls { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+label { display: block; color: #bed0e2; font-size: 13px; }
+input, select { display: block; max-width: 100%; width: 100%; margin: 6px 0 12px;
+  padding: 10px; border: 1px solid #3a5169; border-radius: 6px; background: #0b1420; color: #e7edf5; }
+.source-controls label { flex: 1; min-width: 130px; }
+.video-stage { position: relative; background: #080f18; border: 1px solid #2c4054; border-radius: 8px; margin: 18px 0 10px; }
+#video { display: block; height: auto; cursor: crosshair; }
+#video-empty { min-height: 260px; display: grid; place-items: center; padding: 32px; color: #9eb1c7; text-align: center; }
+.target-card { display: flex; align-items: center; gap: 18px; margin: 16px 0 24px; overflow-wrap: anywhere; }
+#reference { width: 100px; max-height: 160px; object-fit: contain; border: 2px solid #ffe29a; border-radius: 8px; }
+.evidence-card { border-top: 1px solid #2c4054; padding: 12px 0; }
+h3 { font-size: 16px; margin: 10px 0; }
+.evidence-card .badge { font-size: 12px; padding: 6px 10px; }
+#pipeline-error { color: #ffae9d; overflow-wrap: anywhere; }
+.boundary-note { border-left: 3px solid #ffe29a; padding-left: 12px; }
+.model-settings { margin-top: 16px; }
+.model-settings summary { margin-bottom: 12px; }
+#episode-download { margin-left: 0; }
 .panel {
   background: #142231;
   border: 1px solid #2c4054;
@@ -121,6 +142,7 @@ summary {
   main {
     grid-template-columns: 1fr;
   }
+  .live-panel, .evidence-panel { grid-column: 1; }
   h1 {
     font-size: 28px;
   }

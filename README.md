@@ -5,7 +5,8 @@ plan how an observer could regain sight of them using a supplied map.
 
 **Current integration:** YOLO → ByteTrack → OSNet identity → recovery supervisor,
 with identity-approved observations feeding a short-horizon motion predictor
-and native video overlay. The browser map is a separate simulation/REST service.
+and a **shared browser dashboard**: live video, selected-person reference, identity
+evidence, pixel predictions, recovery state, supplied map, and one episode log.
 
 > **Coordinate boundary:** video predictions are **image pixels**. Recovery
 > plans use **supplied world metres**. There is no validated conversion between
@@ -29,78 +30,112 @@ and native video overlay. The browser map is a separate simulation/REST service.
 | [Planner](peekabot/recovery/viewpoints.py) | Rank visible, reachable viewpoints within a travel budget; use collision-checked A* routes | `choose_viewpoint(scene, camera)` |
 | [Native video client](peekabot/recovery/video.py) | Run real inference, connect the modules, render predictions, and process operator input | `python -m peekabot.recovery.video` |
 | [Episode log](peekabot/recovery/episode.py) | Correlate evidence, predictions, transitions, plans, and actions in JSONL | `EpisodeLog.write` |
-| [Browser service](peekabot/web/app.py) | Expose the supplied-map simulation and external-evidence REST contract | `peekabot.web.app:app` |
+| [Browser session](peekabot/web/pipeline.py) | Own one capture worker, actual models, verifier/controller, frame-token cache, and shared log | `PipelineSession` |
+| [Browser service](peekabot/web/app.py) | Serve the live dashboard, guarded pipeline controls/JPEGs, and separate map simulation | `peekabot.web.app:app` |
 
 ## Run it
 
-Choose **one** runtime below. The native client owns its controller in-process;
-it does **not** require Uvicorn or send its predictions to the browser map.
+### 1. Integrated browser pipeline — use this to test the real system
 
-### 1. Browser map — fastest demo, no models or camera
+The existing **`.venv-runtime`** contains the real inference dependencies and
+OSNet checkpoint. Stop any old server with **Ctrl+C**, then run this **single
+command** from the repository root:
+
+```sh
+.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Open **http://localhost:8000**. The page initially has no camera running.
+
+| Step | Action / expected result |
+| --- | --- |
+| 1 | Click **Start real pipeline**. Python opens the Mac camera; the browser shows video and actual tracker boxes. Model/camera failures appear on the page. |
+| 2 | Click the person you want to follow. The exact displayed frame/track is enrolled; a reference crop appears. |
+| 3 | Remain visible. Identity evidence shows MATCH/MISMATCH/UNKNOWN and the supervisor advances VERIFY → TRACK after confirmations. |
+| 4 | With the camera still, click **Camera stationary**. Verified centers feed motion prediction; magenta estimates remain in image pixels. |
+| 5 | Briefly occlude/reveal the selected person. Watch identity evidence, rebinding status, prediction expiry, and recovery state. The map still uses the supplied stationary world target. |
+| 6 | Click **Camera moving** before moving it. Only acknowledge a map waypoint after physically reaching it, using measured geometry. |
+| 7 | Download the shared system log if needed. **Clear selected person** resets identity/history/route; **Stop camera** releases capture/models. |
+
+Green boxes are observations; gold boxes indicate the approved binding, which
+alone is not current identity confirmation. Magenta circles are predictions.
+The current predictor draws **one estimated center and search circle**, not a
+future path or an observed trail. While you are visible, the estimate is anchored
+to your current center. During loss it extrapolates at constant image velocity
+for at most **1.5 seconds**, then expires. It needs at least three consecutive
+verified samples within its recent window to estimate nonzero velocity; otherwise
+velocity stays zero. Future trajectory polylines and prediction-driven map target
+updates are **not implemented**.
+
+A tracker ID never replaces OSNet verification. The server captures the camera;
+this does not use browser `getUserMedia`. Keep **one Uvicorn worker** and one
+acquisition client. Do not also start the standalone native camera client.
+
+**Recorded playback:** choose **Recorded video** and enter a path on the server
+Mac. Use a constant-frame-rate clip. No evaluation recording exists yet; real
+recorded-video identity/recovery remains unvalidated. Scene JSON is editable
+below the map while stopped; configure measured geometry before a physical trial.
+
+The browser and backend now share the same controller and episode log. The
+separate native CLI remains available below; it is not needed for the dashboard.
+See [browser integration details](docs/recovery/BROWSER_UI_INTEGRATION.md) for
+frame-selection guards, thread ownership, API fields, and source-reading order.
+
+### 2. Map simulation — no camera or models
+
+For a lightweight environment, run these commands **one at a time**:
 
 ```sh
 python3 -m venv .venv
+```
+
+```sh
 .venv/bin/python -m pip install -e '.[web,test]'
+```
+
+```sh
 .venv/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-Open **http://localhost:8000**. Select the target, wait for TRACK, move to an
-occluded view, and acknowledge waypoints. This mode uses a supplied-map
-sightline oracle, not camera identity inference.
-
-Interactive API docs: **http://localhost:8000/docs**.
-Use **one worker**: the service holds one in-memory session.
+On the same dashboard, use **Use / reset map simulation**, **Select target**,
+then **Move to occluded view** after TRACK. This uses a map-sightline oracle.
+Starting real inference from this lightweight environment fails explicitly if
+inference dependencies are missing. Stop the camera before switching to simulation.
+Interactive API documentation: **http://localhost:8000/docs**.
 
 <details>
-<summary>Docker alternative for the map service</summary>
+<summary>Docker map-service alternative (real Mac camera is not passed into Docker)</summary>
 
 ```sh
 docker compose -f compose.recovery.integration.yaml up --build
 docker compose -f compose.recovery.integration.yaml exec recovery python scripts/smoke_recovery_map.py
 ```
 
-Compose configuration was validated; image execution remains unverified because
-the Docker daemon was unavailable. The image build gates startup on Python tests.
+Compose configuration is validated; Docker image build/runtime remains
+unvalidated. This CPU web/test image runs the simulation; the real camera
+pipeline requires the host inference environment and checkpoint.
 
 </details>
 
-### 2. Real identity + motion + recovery — native video window
-
-The existing **`.venv-runtime`** has the real inference dependencies and verified
-OSNet checkpoint. From this repository root:
+<details>
+<summary>Standalone native client alternative</summary>
 
 ```sh
-.venv-runtime/bin/python -m peekabot.recovery.video \
-  --camera 0 --device cpu \
-  --scene configs/recovery_demo.json \
-  --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth \
-  --episode-log episodes/webcam-001.system.jsonl \
-  --stationary-camera
+.venv-runtime/bin/python -m peekabot.recovery.video --camera 0 --device cpu --scene configs/recovery_demo.json --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --episode-log episodes/native-001.system.jsonl --stationary-camera
 ```
 
-Use a **fresh log filename** for each trial. CPU is explicit because automatic
-MPS selection failed on torchvision NMS on this machine. The supplied scene
-above is a demo configuration, not certified measured geometry; replace its
-path with your measured scene JSON for a physical trial.
+This owns a separate native window/controller, not the browser's session.
+Click a person to enroll; `m` declares motion, `s` stationarity, Space acknowledges
+arrival, and `q` quits. Only declare stationarity when the camera is still.
+Use a fresh log path for each run. The supplied example scene is not certified
+measured geometry. Do not run this alongside the browser's camera worker.
 
-| Control | Meaning |
-| --- | --- |
-| Click a person box | Enroll that person's current crop and start VERIFY |
-| `m` | Declare camera motion; disable prediction and clear motion history |
-| `s` | Declare the camera stationary again; begin a fresh motion history |
-| Space | Acknowledge physical arrival at the next current-plan waypoint; also disable prediction |
-| `q` / Escape | Quit and release resources |
+For repeatable selection on real footage, replace `--camera 0` with
+`--video /absolute/path/to/clip.mp4` and add
+`--headless --select-frame 30 --select-track-id 1 --output-video episodes/replay-001.avi`.
+Choose the frame/ID from the actual recording; absent selections fail explicitly.
 
-Only pass `--stationary-camera` when that assumption holds. Without it,
-predictions remain off until `s`. Green boxes are tracker observations;
-magenta marks are image-space motion estimates. A tracker ID alone never
-confirms identity in this client. Waypoints are operator guidance, not robot control.
-
-**Recorded playback:** replace `--camera 0` with `--video /absolute/path/to/clip.mp4`.
-For repeatable selection, add `--headless --select-frame 30 --select-track-id 1`
-and optionally `--output-video episodes/replay-001.avi`. Choose the frame/ID
-from the actual recording; the command fails if they are absent. Use a
-constant-frame-rate clip and a new log path for each replay.
+</details>
 
 <details>
 <summary>Fresh inference environment and model setup</summary>
@@ -143,7 +178,7 @@ flowchart TD
     B --> S[Recovery supervisor]
     B -->|Approved binding and observed center| M[MotionObservationBridge]
     M --> P[Colin's image-pixel predictor]
-    P --> V[Native video overlay]
+    P --> V[Shared browser video and evidence]
     G[Supplied map, target and camera pose] --> C[RecoveryController and planner]
     S --> C
     C -->|State and guidance| V
@@ -152,13 +187,21 @@ flowchart TD
     P --> L
     S --> L
     O --> L
+    C --> MAP[Browser map: supplied metres]
+    F -->|Frame-token JPEG| V
+    V -->|Guarded click / controls| O
 ```
 
-The **browser service is a separate process/session** around the same recovery
-controller. Its default simulation generates map-sightline evidence. Its
-external mode accepts explicit identity decisions through REST; it does not
-run YOLO, OSNet, or the predictor itself. The native client's live state,
-predictions, and episode log are not automatically shared with that service.
+The browser's **real pipeline mode** runs actual models in a server worker
+and shares one verifier, predictor adapter, recovery controller, map guidance,
+and episode log. `/api/v1/state` supplies a coherent view; each JPEG and click
+uses its exact frame token. A separate lock keeps status reads responsive while
+inference runs. Start is asynchronous; stop/error/EOF disable movement guidance.
+
+**Map simulation** is explicit and mutually exclusive with live capture.
+The old external-evidence REST contract remains available outside pipeline mode;
+while the pipeline is active, browser users cannot inject identity approval.
+The standalone native CLI is still an independent alternative.
 
 ### Why the integration works this way
 
@@ -171,6 +214,7 @@ predictions, and episode log are not automatically shared with that service.
 | Require a stationary camera | Colin's model estimates image motion. Camera movement invalidates that velocity, so movement declarations clear history. |
 | Keep pixels and metres separate | There is no calibration/localization bridge. The planner retains the supplied stationary world target. |
 | Separate replay and freshness clocks | Constant-rate replay uses frame index/FPS for motion and supervisor timing; detector/identity freshness uses host monotonic decode time. Live recovery uses a running monotonic clock. |
+| Pair images with evidence | JPEGs and metadata share immutable tokens. Clicks include frame, run, and selection generation; cached selections expire after 3 seconds. |
 | Version commands and routes | REST epochs reject old-session writes; plan IDs and waypoint indices reject obsolete or duplicate arrival acknowledgments. |
 | Separate decisions from outcomes | System events record what the software did. Human ground truth goes into an independent sidecar that runtime never reads. |
 
@@ -196,7 +240,8 @@ Start here rather than reading every file in the repository:
 
 | Order | File / functions | What to look for |
 | --- | --- | --- |
-| 1 | [video.py](peekabot/recovery/video.py): `run`, `main` | The overall wiring: setup → clocks → capture → identity → motion → overlay → operator input → cleanup |
+| 1 | [web/pipeline.py](peekabot/web/pipeline.py): `start`, `_run`, `enroll`, `stop` | Browser session ownership, real runtime, worker loop, bounded exact-frame enrollment, and cleanup |
+| 1b | [web/app.py](peekabot/web/app.py), [pipeline.js](peekabot/web/static/pipeline.js) | Guarded HTTP endpoints → frame-matched browser rendering/clicks; [video.py](peekabot/recovery/video.py) remains the standalone alternative |
 | 2 | [identity_bridge.py](peekabot/recovery/identity_bridge.py): `enroll`, `update` | How actual verifier results become supervisor evidence and approved motion samples |
 | 3 | [motion_bridge.py](peekabot/recovery/motion_bridge.py): `update`, `set_stationary` | Observation-only history, expiry, stationarity reset, and explicit pixel metadata |
 | 4 | [motion.py](peekabot/tracker/motion.py): `predict_motion` | Colin's line fit over up to 0.5 s of uninterrupted observations; prediction expires after 1.5 s |
@@ -210,7 +255,9 @@ map geometry/planner, and local demo were retained. The recovery delivery added
 the controller, REST map, and replanning extension. The follow-up integrated the
 identity branch (`1343c26`) and Colin's predictor (`10be0ba`), and added the two
 bridges, native orchestration/overlay, shared logging, annotation tool, and
-connection tests. The identity backend has a small explicit-CPU import fix;
+connection tests. The browser follow-up adds a shared session worker, token-matched
+JPEG transport, browser enrollment/reference/evidence/prediction controls, and
+unit/HTTP/Chromium tests. The identity backend has a small explicit-CPU import fix;
 Colin's predictor remains unchanged. See [merge notes](docs/recovery/LOCAL_INTEGRATION.md).
 
 ## Python API map
@@ -230,6 +277,7 @@ Import paths identify the concrete interfaces to use in your own code:
 | `peekabot.recovery.RecoveryController(scene, mode='external', episode_log=log)` | `select_target`, `observe`, `tick`, `set_camera`, `acknowledge`, `snapshot` → JSON-ready snapshot |
 | `peekabot.recovery.viewpoints.choose_viewpoint(scene, camera)` | Supplied metric scene/pose → `RecoveryPlan(selected, candidates, yaw)` |
 | `peekabot.recovery.planning.plan_path(scene, start, goal)` | Metric endpoints → safe Point tuple or `None` |
+| `peekabot.web.pipeline.PipelineSession(runtime_factory=RealPipelineRuntime, episode_dir="episodes")` | `start(config)`, `enroll`, `clear`, `stationary`, `pose`, `acknowledge`, `stop`, `snapshot` own one real browser episode |
 | `peekabot.recovery.episode.EpisodeLog(path)` | `write(kind, ...)` → flushed JSONL event; `close()` releases file |
 
 Tracks carry `track_id`, `detection_id`, `frame_id`, `t_capture_ns`, `bbox_xyxy`,
@@ -241,7 +289,7 @@ plan/version, next waypoint, guidance permissions, yaw, and evidence status.
 
 ## REST API
 
-These endpoints belong to the separate browser map service.
+These endpoints belong to the shared browser service. See the [full browser contract](docs/recovery/BROWSER_UI_INTEGRATION.md#http-contract) for request fields.
 
 | Method | Path | Request / purpose |
 | --- | --- | --- |
@@ -252,21 +300,31 @@ These endpoints belong to the separate browser map service.
 | POST | `/api/v1/observations` | `epoch`, `target_confirmed`, `sequence`, `source_id`; external evidence only |
 | POST | `/api/v1/pose` | `epoch`, `position: {x, y}` in metres; invalidate/replan route |
 | POST | `/api/v1/waypoints/ack` | `epoch`, `plan_id`, `waypoint_index`; acknowledge current arrival |
+| POST | `/api/v1/pipeline/start` | Current `epoch`, source/model settings; asynchronous real source startup |
+| POST | `/api/v1/pipeline/stop` | `run_id`, `epoch`; bounded camera/model shutdown |
+| POST | `/api/v1/pipeline/enroll` | `run_id`, `epoch`, `frame_token`, `track_id`; exact displayed crop |
+| POST | `/api/v1/pipeline/clear` | `run_id`, `epoch`; clear identity/history/route and rotate epoch |
+| POST | `/api/v1/pipeline/stationary` | `run_id`, `epoch`, strict `stationary` bool; clear prior velocity |
+| GET | `/api/v1/pipeline/frames/{token}.jpg` | `run_id` query; exact original-size JPEG, no cache |
+| GET | `/api/v1/pipeline/reference/{token}.jpg` | `run_id` query; current reference crop only |
+| GET | `/api/v1/pipeline/episode` | `run_id` query; flushed shared system JSONL download |
 
 Use the **latest returned epoch** for every non-reset write, including after
 selection. Evidence sequences must increase within a stable source. GET state
 does not add confirmation evidence. Stale commands return 409; invalid fields
-return 422. This API accepts identity decisions, not raw video or predictions.
+return 422. The legacy observations endpoint accepts identity decisions only outside real pipeline
+mode; active pipeline evidence is owned by the verifier. Pixels never enter metric pose fields.
 See [full request examples](docs/recovery/API.md), [live Swagger](http://localhost:8000/docs),
 and [generated reference](docs/recovery/API_REFERENCE.md).
 
 ## Episode logs and human outcomes
 
-The native client writes one shared **system JSONL** stream with an episode UUID,
+The browser session and standalone native client each write one shared **system JSONL** stream with an episode UUID,
 event sequence, frame/capture metadata, and logging time. Events cover model
 configuration, capture/tracks, identity evidence, predictions, supervisor
 transitions, metric plans, operator actions, and failures. It does not store
-raw images or embedding vectors. `--output-video` stores the overlay separately.
+raw images or embedding vectors. The standalone CLI's `--output-video` stores
+the overlay separately; browser capture is not automatically recorded.
 
 Add human outcome labels to a **different file** after reviewing a trial:
 
@@ -280,8 +338,9 @@ Add human outcome labels to a **different file** after reviewing a trial:
 
 Those frame numbers and the outcome are human annotations, not automatic
 success claims. The tool rejects the system log as its output destination.
-Logging is wired into the native client; the separate browser service does
-not automatically share that episode stream.
+The browser creates `episodes/browser-<run-id>.system.jsonl` automatically and
+shares it across all live modules and operator actions. The native alternative
+creates its own independent episode. Raw video is not recorded automatically.
 
 ## Tests
 
@@ -289,8 +348,17 @@ not automatically share that episode stream.
 # Full suite in the existing real-inference environment:
 .venv-runtime/bin/python -m pytest
 
-# Focus on the new connections (synthetic fixtures; no real ReID accuracy claim):
-.venv-runtime/bin/python -m pytest tests/recovery/test_identity_bridge.py tests/recovery/test_motion_bridge.py tests/recovery/test_episode.py tests/tracker
+# Browser session unit/HTTP tests (explicit synthetic runtime):
+.venv-runtime/bin/python -m pytest tests/web/test_pipeline.py
+
+# JavaScript frame-pairing and click/control checks:
+.venv-runtime/bin/node scripts/test_pipeline_ui.cjs
+
+# Opt-in actual Chromium, synthetic source (install playwright + Chromium first):
+PEEKABOT_BROWSER_TESTS=1 .venv-runtime/bin/python -m pytest tests/web/test_pipeline.py -k real_browser
+
+# Actual camera/models through isolated HTTP; no auto-enrollment:
+.venv-runtime/bin/python scripts/smoke_browser_pipeline.py --camera 0 --frames 3
 
 # Live HTTP recovery check, with local socket access:
 .venv/bin/python scripts/run_integration_checks.py
@@ -324,12 +392,12 @@ Use one acquisition client at a time.
 
 | Verified | Still needs validation / implementation |
 | --- | --- |
-| **151 Python tests passed**, one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
-| Live HTTP recovery check passed | Selected-person recognition and physical recovery; interactive-window inspection |
+| **161 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
+| Actual Chromium dashboard test passed with a synthetic source: enrollment/reference/predictions/clear/stop/simulation | Real selected-person recognition and physical recovery in the browser |
 | Real OSNet CPU warmup and checkpoint checksum passed | Similarity/freshness calibration on project footage |
-| CPU webcam smoke: **3 real 1920×1080 frames**, detector OK | No target was enrolled in that smoke run: identity NOT_ENROLLED, predictions null |
+| Real HTTP camera smoke: **3 real 1920×1080 frames**, detector OK; token-matched JPEG and Stop cleanup passed | No target was enrolled in that smoke run: identity NOT_ENROLLED, predictions null |
 | Prediction coordinate checks, map invariance, separate annotation tests passed | Pixel-to-world conversion, camera localization, moving-target world estimation |
-| Compose configuration validated | Docker execution; Node/browser checks unavailable in the earlier environment |
+| Node frame-pairing tests and JS syntax passed; Compose configuration validated | Docker runtime and real recorded-video/physical recovery remain unvalidated |
 
 Synthetic contract tests use the explicitly declared `FakeIdentityBackend`.
 The production video client has no simulated inference fallback. The planner

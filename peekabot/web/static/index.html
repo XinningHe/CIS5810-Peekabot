@@ -3,21 +3,76 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Peekabot Recovery Map</title>
+    <title>Peekabot Live Tracking &amp; Recovery</title>
     <link rel="stylesheet" href="/assets/style.css" />
   </head>
   <body>
     <header>
       <div>
-        <small>PEEKABOT / RECOVERY LAB</small>
-        <h1>Find a revealing viewpoint.</h1>
+        <small>PEEKABOT / TRACK · VERIFY · RECOVER</small>
+        <h1>Keep the selected person in sight.</h1>
+        <p id="runtime-mode">Map simulation · camera not started</p>
       </div>
       <span id="state" class="badge">CONNECTING</span>
     </header>
     <main>
+      <section class="panel live-panel">
+        <div class="panelhead">
+          <div><small>REAL PERCEPTION</small><h2>Live video</h2></div>
+          <span id="pipeline-status" class="badge">NOT STARTED</span>
+        </div>
+        <p>The Python server opens the camera on this Mac. Start the pipeline,
+          then click a person’s box to select and enroll their appearance.</p>
+        <div class="source-controls">
+          <label>Source<select id="source-kind"><option value="webcam">Mac webcam</option><option value="video">Recorded video (server file)</option></select></label>
+          <label id="camera-field">Camera index<input id="camera-index" type="number" min="0" max="20" value="0" /></label>
+          <label id="recording-field" hidden>Recording path<input id="recording-path" placeholder="recordings/trial.mp4" /></label>
+        </div>
+        <div class="buttons">
+          <button id="pipeline-start">Start real pipeline</button>
+          <button id="pipeline-stop" disabled>Stop camera</button>
+          <button id="pipeline-clear" disabled>Clear selected person</button>
+        </div>
+        <div class="video-stage">
+          <canvas id="video" width="960" height="540" hidden aria-label="Live camera video; click a detected person to enroll"></canvas>
+          <div id="video-empty">Camera is off. No detections or identity decisions are being produced.</div>
+        </div>
+        <p id="video-caption" aria-live="polite">Green: observed people · gold: bound target · magenta: image prediction</p>
+        <p id="pipeline-error" role="alert"></p>
+        <details class="model-settings"><summary>Real model settings</summary>
+          <label>OSNet checkpoint<input id="checkpoint" value=".venv-runtime/models/osnet_x0_25_msmt17.pth" /></label>
+          <label>Device<select id="inference-device"><option value="cpu">CPU (validated startup)</option><option value="auto">Auto</option><option value="mps">MPS</option></select></label>
+          <p>Requires the inference environment. Missing models or camera errors are shown explicitly; there is no simulated inference fallback.</p>
+        </details>
+      </section>
+      <section class="panel evidence-panel">
+        <small>SELECTED PERSON</small>
+        <div class="target-card">
+          <img id="reference" hidden alt="Appearance reference of the person explicitly selected for this episode" />
+          <div><h2 id="target-summary">No person enrolled</h2><p id="target-binding">Click a current video box after starting the camera.</p></div>
+        </div>
+        <div class="evidence-card">
+          <div class="panelhead"><h3>Identity evidence</h3><span id="identity-status" class="badge">NOT ENROLLED</span></div>
+          <p id="identity-reason">A tracker ID alone does not prove identity.</p>
+          <p id="identity-scores">No appearance comparisons yet.</p>
+        </div>
+        <div class="evidence-card">
+          <h3>Image motion prediction</h3>
+          <p id="prediction-summary">No verified observations yet.</p>
+          <p id="prediction-details">Original-image pixels · never converted into map metres.</p>
+          <p id="stationary-summary">Prediction disabled until the camera is declared stationary.</p>
+          <div class="buttons"><button id="camera-moving" disabled>Camera moving</button><button id="camera-stationary" disabled>Camera stationary</button></div>
+        </div>
+        <div class="evidence-card">
+          <h3>Shared episode log</h3>
+          <p id="episode-summary">A new system metadata log is created on each Start.</p>
+          <a id="episode-download" hidden>Download system JSONL</a>
+          <p>Human outcome labels remain in a separate annotation file.</p>
+        </div>
+      </section>
       <section class="panel">
         <div class="panelhead">
-          <h2>Recovery map</h2>
+          <h2>Recovery map · supplied positions</h2>
           <span>metres · supplied geometry</span>
         </div>
         <canvas
@@ -30,6 +85,9 @@
           Blue: route · yellow: selected viewpoint · green dots: feasible
           candidates. Click to supply a measured camera position.
         </p>
+        <p class="boundary-note">This is supplied geometry, not a map reconstructed from the video.
+          The target’s world position is supplied and stationary. Video predictions stay in pixels.
+          Do not use the example map as measured geometry for your room.</p>
       </section>
       <section class="panel">
         <small>NEXT ACTION</small>
@@ -40,13 +98,13 @@
           <button id="select">Select target</button
           ><button id="occlude">Move to occluded view</button
           ><button id="ack">Acknowledge waypoint</button
-          ><button id="reset">Reset simulation</button>
+          ><button id="reset">Use / reset map simulation</button>
         </div>
         <p id="error" role="alert"></p>
         <p id="help">
-          Simulation uses the map's sightline as evidence. External mode accepts
-          explicit upstream selected-target approval; the service does not infer
-          identity.
+          Simulation uses the map’s sightline. Starting the real pipeline replaces
+          simulation evidence with the actual identity verifier in this same session.
+          Stop the camera before switching back to simulation.
         </p>
         <p>
           Camera position is operator supplied. The arrow is the desired viewing
@@ -57,9 +115,10 @@
       <details class="panel">
         <summary>Scene configuration</summary>
         <p>
-          Edit mode to “external” for a detector/verifier connection. All
-          coordinates are metres. Unknown real-world space must not be assumed
-          free; this demo map is supplied and complete.
+          Stop the real pipeline before applying scene changes. Configure your measured
+          geometry and supplied target position before starting a physical trial.
+          All coordinates here are metres; clicking the map supplies a pose and does
+          not localize the camera. Applying this JSON resets the recovery session.
         </p>
         <textarea
           id="config"
@@ -71,5 +130,6 @@
       </details>
     </main>
     <script src="/assets/map.js"></script>
+    <script src="/assets/pipeline.js"></script>
   </body>
 </html>

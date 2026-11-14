@@ -2,18 +2,21 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from threading import RLock
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from peekabot.recovery import Point, Rect, Scene
 from peekabot.recovery.controller import RecoveryController
+
+from .pipeline import PipelineConfig, PipelineSession
 
 
 class InputModel(BaseModel):
@@ -88,8 +91,44 @@ class EvidenceInput(EpochInput):
     source_id: str = Field(min_length=1, max_length=128)
 
 
+class PipelineStartInput(EpochInput):
+    """Explicitly start a server-side source with real inference and a fresh log."""
+
+    source: Literal["webcam", "video"] = "webcam"
+    camera: int = Field(default=0, ge=0, le=20)
+    video_path: str = Field(default="", max_length=4096)
+    checkpoint: str = Field(
+        default=".venv-runtime/models/osnet_x0_25_msmt17.pth", max_length=4096
+    )
+    detector_config: str = "configs/detector_baseline.yaml"
+    identity_config: str = "configs/identity_baseline.yaml"
+    device: Literal["cpu", "auto", "mps"] = "cpu"
+    stationary: StrictBool = False
+
+
+class PipelineCommandInput(EpochInput):
+    """Run and selection generation guards for browser pipeline mutations."""
+
+    run_id: str
+
+
+class EnrollmentInput(PipelineCommandInput):
+    """Identify the exact frame/track shown when the user clicked."""
+
+    frame_token: str
+    track_id: int = Field(ge=0)
+
+
+class StationaryInput(PipelineCommandInput):
+    """Operator declaration, not a camera-motion estimate."""
+
+    stationary: StrictBool
+
+
 def create_app(
-    controller: RecoveryController | None = None, run_clock: bool = True
+    controller: RecoveryController | None = None,
+    run_clock: bool = True,
+    pipeline: PipelineSession | None = None,
 ) -> FastAPI:
     """Build isolated service. Inject controller/disable clock for fake-time tests.
 
@@ -101,20 +140,23 @@ def create_app(
     clock = session.clock
     epoch = str(uuid4())
     lock = RLock()
+    live = pipeline or PipelineSession()
 
     def snapshot() -> dict:
         """Caller holds lock; output current JSON state plus session epoch."""
-        return dict(session.snapshot(), epoch=epoch)
+        return (
+            live.snapshot() if live.engaged else dict(session.snapshot(), epoch=epoch)
+        )
 
     def guard(expected: str) -> None:
         """Reject delayed commands from reset or previously selected targets."""
-        if expected != epoch:
+        if expected != snapshot()["epoch"]:
             raise HTTPException(409, "Session changed; refresh state")
 
     def advance() -> None:
         """Advance simulation/watchdog without mutating GET semantics."""
         with lock:
-            session.tick()
+            live.tick() if live.engaged else session.tick()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -136,20 +178,23 @@ def create_app(
                     await task
                 except asyncio.CancelledError:
                     pass
+            await asyncio.to_thread(live.stop)
 
-    app = FastAPI(title="Peekabot recovery map", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(
+        title="Peekabot live pipeline and recovery", version="0.3.0", lifespan=lifespan
+    )
     static = Path(__file__).parent / "static"
     app.mount("/assets", StaticFiles(directory=static), name="assets")
 
     @app.get("/", include_in_schema=False)
     def ui():
-        """Output: map UI with simulation and external-evidence modes."""
+        """Output: real video/identity/recovery dashboard and separate map simulation."""
         return FileResponse(static / "index.html")
 
     @app.get("/healthz")
     def health():
         """Output: liveness only, not physical scene/model readiness."""
-        return {"status": "ok", "version": "0.2.0"}
+        return {"status": "ok", "version": "0.3.0"}
 
     @app.get("/api/v1/state")
     def state():
@@ -180,6 +225,10 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         with lock:
+            try:
+                live.detach()
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
             session = replacement
             epoch = str(uuid4())
             return snapshot()
@@ -190,6 +239,11 @@ def create_app(
         nonlocal epoch
         with lock:
             guard(body.epoch)
+            if live.engaged:
+                raise HTTPException(
+                    409,
+                    "Click a current video person box to enroll; simulation selection is disabled",
+                )
             try:
                 session.select_target(body.target_id)
             except ValueError as exc:
@@ -203,6 +257,8 @@ def create_app(
         with lock:
             guard(body.epoch)
             try:
+                if live.engaged:
+                    return live.pose(body.epoch, Point(**body.position.model_dump()))
                 session.set_camera(Point(**body.position.model_dump()))
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
@@ -214,6 +270,10 @@ def create_app(
         with lock:
             guard(body.epoch)
             try:
+                if live.engaged:
+                    return live.acknowledge(
+                        body.epoch, body.plan_id, body.waypoint_index
+                    )
                 session.acknowledge(body.plan_id, body.waypoint_index)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
@@ -228,11 +288,110 @@ def create_app(
         """
         with lock:
             guard(body.epoch)
+            if live.engaged:
+                raise HTTPException(
+                    409, "Live evidence is owned by the identity verifier"
+                )
             try:
                 session.observe(body.target_confirmed, body.sequence, body.source_id)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             return snapshot()
+
+    def pipeline_call(operation):
+        """Translate rejected lifecycle/selection commands to explicit HTTP 409."""
+        try:
+            return operation()
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/v1/pipeline/start")
+    def pipeline_start(body: PipelineStartInput):
+        """Start real models/camera asynchronously; subsequent polls show readiness/errors."""
+        with lock:
+            guard(body.epoch)
+            scene = replace(session.scene, camera=session.camera)
+            if live.engaged:
+                old = live.snapshot()
+                scene = Scene(
+                    **{
+                        **old["scene"],
+                        "target": Point(**old["scene"]["target"]),
+                        "camera": Point(**old["camera"]),
+                        "obstacles": tuple(
+                            Rect(**r) for r in old["scene"]["obstacles"]
+                        ),
+                    }
+                )
+            config = PipelineConfig(scene=scene, **body.model_dump(exclude={"epoch"}))
+            return pipeline_call(lambda: live.start(config))
+
+    @app.post("/api/v1/pipeline/stop")
+    def pipeline_stop(body: PipelineCommandInput):
+        """Request release of camera/models; STOPPING never permits another acquisition."""
+        return pipeline_call(lambda: live.stop(body.run_id, body.epoch))
+
+    @app.post("/api/v1/pipeline/enroll")
+    def pipeline_enroll(body: EnrollmentInput):
+        """Enroll the exact displayed current observation, not a guessed tracker ID."""
+        return pipeline_call(
+            lambda: live.enroll(
+                body.run_id, body.epoch, body.frame_token, body.track_id
+            )
+        )
+
+    @app.post("/api/v1/pipeline/clear")
+    def pipeline_clear(body: PipelineCommandInput):
+        """Clear reference, identity, predictions, and guidance while keeping the map."""
+        return pipeline_call(lambda: live.clear(body.run_id, body.epoch))
+
+    @app.post("/api/v1/pipeline/stationary")
+    def pipeline_stationary(body: StationaryInput):
+        """Declare camera motion/stationarity and discard previous image velocity."""
+        return pipeline_call(
+            lambda: live.stationary(body.run_id, body.epoch, body.stationary)
+        )
+
+    @app.get("/api/v1/pipeline/frames/{token}.jpg")
+    def pipeline_frame(token: str, run_id: str):
+        """Serve token-matched JPEG; no cache or substitution with a newer frame."""
+        try:
+            return Response(
+                live.jpeg(run_id, token),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "no-store"},
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "Frame expired; poll again") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/v1/pipeline/reference/{token}.jpg")
+    def pipeline_reference(token: str, run_id: str):
+        """Serve only the current selected person's reference crop."""
+        try:
+            return Response(
+                live.jpeg(run_id, token, reference=True),
+                media_type="image/jpeg",
+                headers={"Cache-Control": "no-store"},
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "Reference is no longer selected") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/v1/pipeline/episode")
+    def pipeline_episode(run_id: str):
+        """Download this run's flushed system metadata, not raw RGB or human labels."""
+        filename, content = pipeline_call(lambda: live.episode_data(run_id))
+        return Response(
+            content,
+            media_type="application/x-ndjson",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="{filename}"',
+            },
+        )
 
     return app
 

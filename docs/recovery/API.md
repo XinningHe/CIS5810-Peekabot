@@ -39,14 +39,17 @@ World distances: metres. Angles: radians. Service timestamps: monotonic seconds 
 | TrackerRecoveryBridge(controller,memory=None) | External controller and optional existing TargetMemory | Lightweight adapter; no Ultralytics import |
 | bridge.select(track) | Current observed selected track dict | New selection/VERIFY snapshot |
 | bridge.update(result,tracks,identity_approved=False) | Detector result, tracker output, explicit approval | Snapshot; unavailable results tick watchdog |
-| create_app(controller=None,run_clock=True) | Optional test controller and clock switch | FastAPI app, epoch and session lock |
+| create_app(controller=None,run_clock=True,pipeline=None) | Optional test controller and clock switch | FastAPI app, epoch and session lock |
 
 Domain methods raise ValueError for invalid inputs. Core Scene permits dimensions <=20 m and resolution 0.05–1 m, bounds grid workload near 10,000 vertices, at most 30 obstacles, and budget (0,100] m. Camera clearance is checked by controller/planner. A coarse grid may reject physically narrow corridors. Source IDs and frame sequences are scoped to selection; timestamps in Supervisor must use one monotonic domain.
 
 ## Native identity, prediction, and episode APIs
 
-These interfaces run in the native client's process. They do not add REST
-endpoints or automatically share state with the separately running browser app.
+These core interfaces are reused by the browser session and standalone native
+client. The browser now wraps the same logic in its own shared live session;
+it does not attach to a separately running native process. See the
+[browser HTTP contract](BROWSER_UI_INTEGRATION.md#http-contract) for all source,
+enrollment, stationarity, JPEG/reference, stop, and episode-download endpoints.
 
 | Import / interface | Inputs | Output / behavior |
 | --- | --- | --- |
@@ -78,7 +81,10 @@ only when the candidate is on the approved binding. Source changes and duplicate
 frames are rejected. Unavailable inference ticks the watchdog; missing,
 mismatched, or ambiguous target evidence is unconfirmed.
 
-The video CLI is `python -m peekabot.recovery.video --help`. It uses real models,
+The browser pipeline APIs are implemented by `peekabot.web.pipeline.PipelineSession`
+and `RealPipelineRuntime`; all mutation methods serialize on the session control
+lock. `snapshot()` reads a detached view, and `stop()` uses a bounded join.
+The standalone video CLI is `python -m peekabot.recovery.video --help`. It uses real models,
 supports webcam or constant-frame-rate recording, and owns one shared log.
 Webcam supervisor timing uses running monotonic seconds. Replay supervisor and
 motion timing use frame index/FPS; identity freshness retains host decode time.

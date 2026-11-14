@@ -7,6 +7,22 @@ supplied stationary world target. Image predictions do not update that target:
 pixel-to-world conversion and camera localization are not implemented. No robot
 control is executed.
 
+## Shared browser identity and motion runtime
+
+The recommended dashboard starts `peekabot.web.app:app` under the inference
+Python environment. `PipelineSession` owns one background acquisition worker,
+actual models, verifier, controller, motion bridge, and episode log. State and
+JPEGs share immutable frame tokens; HTTP clicks enroll only the exact displayed
+current observed crop. Capture, reference, evidence, predictions and recovery
+map are now shown together. Supplied metric positions are never inferred from
+video. See [browser architecture and lifecycle](BROWSER_UI_INTEGRATION.md).
+
+The existing external-evidence/map API remains available when real capture is
+not engaged. Simulation is explicit and cannot inject evidence into an active
+real pipeline. Status reads use a separate detached cache; model inference does
+not run on the HTTP event loop. Stop/error/EOF disable movement guidance and
+release retained images. The standalone client below is an independent option.
+
 ## Native identity and motion runtime
 
 `python -m peekabot.recovery.video` owns an external-mode controller in-process.
@@ -53,7 +69,8 @@ flowchart TD
 | `state_machine/machine.py` | Selection, approved evidence, clock and planner status | State and can_replan | Confirmation, silence, acquisition/recovery deadlines |
 | `recovery/controller.py` | Map, supervisor, evidence and operator actions | JSON-ready snapshot | Orchestration, route version, current supplied pose |
 | `recovery/tracker_bridge.py` | Existing detector result, tracker output and approval | Controller updates | Selected-track evidence translation; unknown vs missing |
-| `web/app.py` | REST requests | JSON/static assets/OpenAPI | Validation, epoch guards, serialized writes, service clock |
+| `web/app.py` | REST requests | JSON/JPEG/static assets/OpenAPI | Shared live-session endpoints, validation, epoch guards, service clock |
+| `web/pipeline.py` | Actual source/model runtime, observed tracks, commands | Coherent frame/identity/prediction/controller view | One worker, bounded images, exact-frame enrollment, model/camera cleanup |
 | `web/static/` | Snapshot and clicks | Map and REST commands | Drawing only; no duplicate planner |
 | `identity/verifier.py` | Original RGB and current observed tracks | MATCH/MISMATCH/UNKNOWN and approved binding | Selected appearance gallery and reacquisition policy |
 | `recovery/identity_bridge.py` | Verifier, external controller, current frames/tracks | Supervisor evidence and accepted observation | Unknown availability handling and binding gate |

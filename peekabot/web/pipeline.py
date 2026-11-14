@@ -1,0 +1,588 @@
+"""One real acquisition worker, identity session, controller, and episode log.
+
+Heavy detection runs on a worker, not the HTTP event loop. A control lock
+serializes verifier/controller mutations; a separate view lock keeps status
+reads responsive. JPEGs and metadata share immutable frame tokens, so browser
+clicks cannot silently select a different frame. Models are loaded only on Start.
+"""
+
+import json
+import time
+from collections import OrderedDict
+from copy import deepcopy
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from threading import Event, Lock, RLock, Thread
+from uuid import uuid4
+
+from peekabot.detector import DetectorStatus, FramePacket
+from peekabot.identity import IdentityFrame
+from peekabot.recovery import Scene
+from peekabot.recovery.controller import RecoveryController
+from peekabot.recovery.episode import EpisodeLog, json_value
+from peekabot.recovery.identity_bridge import IdentityRecoveryBridge
+from peekabot.recovery.motion_bridge import MotionObservationBridge
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """Local source/model paths; supplied metric scene never comes from pixels."""
+
+    scene: Scene
+    source: str = "webcam"
+    camera: int = 0
+    video_path: str = ""
+    checkpoint: str = ".venv-runtime/models/osnet_x0_25_msmt17.pth"
+    detector_config: str = "configs/detector_baseline.yaml"
+    identity_config: str = "configs/identity_baseline.yaml"
+    device: str = "cpu"
+    stationary: bool = False
+
+
+class RealPipelineRuntime:
+    """Actual OpenCV/YOLO/ByteTrack/OSNet runtime; no simulated fallback."""
+
+    def __init__(self, config):
+        """Load real models and warm them before opening the requested source."""
+        import cv2
+
+        from peekabot.detector import DetectorConfig, YoloDetector
+        from peekabot.identity import (
+            IdentityConfig,
+            IdentityVerifier,
+            TorchreidOSNetBackend,
+        )
+        from peekabot.tracker.byte_tracker import PersonTracker
+
+        self.capture = self.detector = self.verifier = None
+        try:
+            if config.source == "video" and not Path(config.video_path).is_file():
+                raise FileNotFoundError("Recorded video does not exist")
+            identity = IdentityConfig.from_yaml(config.identity_config)
+            identity = replace(
+                identity, backend=replace(identity.backend, device=config.device)
+            )
+            detector = DetectorConfig.from_yaml(config.detector_config)
+            detector = replace(
+                detector, detector=replace(detector.detector, device=config.device)
+            )
+            backend = TorchreidOSNetBackend(
+                config.checkpoint,
+                model_id=identity.backend.model_id,
+                device=config.device,
+                batch_size=identity.backend.batch_size,
+            )
+            self.verifier = IdentityVerifier(identity, backend)
+            self.detector = YoloDetector(detector)
+            self.tracker = PersonTracker()
+            self.detector.warmup()
+            self.verifier.warmup()
+            self.capture = cv2.VideoCapture(
+                config.video_path if config.source == "video" else config.camera
+            )
+            if not self.capture.isOpened():
+                raise RuntimeError(
+                    "Camera/video could not open; check source and OS camera permission"
+                )
+            self.fps = self.capture.get(cv2.CAP_PROP_FPS)
+            if config.source == "video" and not 0 < self.fps < 1000:
+                raise ValueError(
+                    "Recorded playback needs valid constant-frame-rate FPS"
+                )
+            self.metadata = dict(
+                detector_config_id=self.detector.config_id,
+                detector_versions=dict(self.detector.runtime_versions),
+                identity_config_id=self.verifier.config_id,
+                identity_device=backend.resolved_device,
+                identity_checkpoint_sha256=backend.checkpoint_sha256,
+            )
+        except BaseException:
+            self.close()
+            raise
+
+    def read(self):
+        """Return an acquired BGR frame, or None at EOF/camera failure."""
+        ok, bgr = self.capture.read()
+        return bgr if ok else None
+
+    def observations(self, frame):
+        """Run real detection and tracking against the original RGB frame."""
+        result = self.detector.detect(
+            FramePacket(frame.frame_id, frame.source_id, frame.t_capture_ns, frame.rgb)
+        )
+        return result, self.tracker.update(result)
+
+    def close(self):
+        """Release partial initialization as well as normally running models."""
+        failure = None
+        for name in ("capture", "detector", "verifier"):
+            resource = getattr(self, name, None)
+            if resource is not None:
+                try:
+                    resource.release() if name == "capture" else resource.close()
+                except Exception as exc:
+                    failure = failure or exc
+                finally:
+                    setattr(self, name, None)
+        if failure:
+            raise failure
+
+
+class PipelineSession:
+    """Serialized local live session with bounded image retention and status cache."""
+
+    def __init__(
+        self,
+        runtime_factory=RealPipelineRuntime,
+        episode_dir="episodes",
+        clock=time.perf_counter,
+        selection_ttl=3.0,
+    ):
+        """Allow explicit runtime injection for synthetic tests, never HTTP users."""
+        self.runtime_factory, self.episode_dir = runtime_factory, Path(episode_dir)
+        self.clock, self.selection_ttl = clock, selection_ttl
+        self._control, self._view_lock, self._lifecycle = RLock(), Lock(), Lock()
+        self._thread = None
+        self._stop = Event()
+        self.engaged = False
+        self.run_id = self.epoch = ""
+        self._frames = OrderedDict()
+        self._reference = None
+        self._view = {}
+        self._media_time = 0.0
+
+    @property
+    def alive(self):
+        """A stopping worker still owns its camera; refuse another Start."""
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, config):
+        """Start asynchronously and return STARTING without blocking on model loads."""
+        with self._lifecycle:
+            if self.alive:
+                raise ValueError(
+                    "Pipeline already owns the camera; stop it before restarting"
+                )
+            # Reject invalid geometry or unwritable log storage before changing
+            # the currently published run/session identifiers.
+            RecoveryController(config.scene, mode="external")
+            next_run = str(uuid4())
+            next_log = EpisodeLog(self.episode_dir / f"browser-{next_run}.system.jsonl")
+            with self._control:
+                self.config = config
+                self.run_id, self.epoch = next_run, str(uuid4())
+                self._stop = Event()
+                self._frames.clear()
+                self._reference = None
+                self._media_time = 0.0
+                self._last_published = None
+                self.log = next_log
+                self.runtime = self.identity = self.motion = None
+                self._controller_clock = (
+                    (lambda: self._media_time)
+                    if config.source == "video"
+                    else self.clock
+                )
+                self.controller = RecoveryController(
+                    config.scene,
+                    mode="external",
+                    clock=self._controller_clock,
+                    episode_log=self.log,
+                )
+                self.engaged = True
+                with self._view_lock:
+                    self._view = {}
+                self._publish(
+                    status="starting",
+                    error=None,
+                    frame_token=None,
+                    tracks=[],
+                    identity=None,
+                    prediction=None,
+                    reference_token=None,
+                    source=config.source,
+                    camera=config.camera,
+                    stationary=config.stationary,
+                    episode_file=self.log.path.name,
+                )
+                self.log.write(
+                    "configuration",
+                    run_id=self.run_id,
+                    config=asdict(config),
+                    capture_owner="server",
+                    annotations="separate sidecar",
+                )
+                self.log.write(
+                    "operator_action", action="start_pipeline", source=config.source
+                )
+                self._thread = Thread(
+                    target=self._run, name="peekabot-pipeline", daemon=True
+                )
+                self._thread.start()
+            return self.snapshot()
+
+    def _publish(self, **updates):
+        """Caller holds control lock; publish a detached JSON-safe view atomically."""
+        state = self.controller.snapshot()
+        with self._view_lock:
+            pipeline = {
+                **self._view.get("pipeline", {}),
+                **updates,
+                "run_id": self.run_id,
+                "stationary": self.motion.stationary
+                if self.motion
+                else self.config.stationary,
+            }
+            self._view = dict(state, epoch=self.epoch, pipeline=pipeline)
+
+    def snapshot(self):
+        """Read cached state without waiting for inference or adding evidence."""
+        with self._view_lock:
+            view = deepcopy(self._view)
+        info = view.get("pipeline", {})
+        if "captured_at" in info:
+            info["frame_age_s"] = max(0.0, self.clock() - info["captured_at"])
+        # This is a display freshness flag, not a manufactured verifier result.
+        # Keep original evidence intact but do not present an old MATCH or
+        # cached prediction as current while a camera/model call is stalled.
+        info["frame_stale"] = bool(
+            info.get("frame_token") and info.get("frame_age_s", 0) > 1.0
+        )
+        if info.get("status") != "running":
+            view.update(
+                movement_allowed=False,
+                ack_allowed=False,
+                instruction="Pipeline is not running; movement guidance paused",
+            )
+        return view
+
+    def _run(self):
+        """Own capture and cleanup; publish failures instead of substituting data."""
+        terminal, error = "stopped", None
+        try:
+            runtime = self.runtime_factory(self.config)
+            with self._control:
+                self.runtime = runtime
+                if self._stop.is_set():
+                    # A model load cannot always be interrupted, but completing
+                    # it after Stop must go straight to cleanup, never RUNNING.
+                    return
+                self.identity = IdentityRecoveryBridge(
+                    self.controller, runtime.verifier, self.log
+                )
+                self.motion = MotionObservationBridge(
+                    self.log, stationary=self.config.stationary
+                )
+                self.log.write("models_ready", **runtime.metadata)
+                self._publish(status="running", model_metadata=runtime.metadata)
+            index = 0
+            while not self._stop.is_set():
+                began = self.clock()
+                bgr = runtime.read()
+                stamp = time.perf_counter_ns()
+                captured_at = self.clock()
+                if self._stop.is_set():
+                    break
+                if bgr is None:
+                    if self.config.source == "webcam":
+                        raise RuntimeError("Camera stopped providing frames")
+                    terminal = "ended"
+                    break
+                import cv2
+
+                frame = IdentityFrame(
+                    f"{self.config.source}:{self.run_id}",
+                    index,
+                    stamp,
+                    cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
+                )
+                # Detection/tracking do not mutate identity or recovery. Keep
+                # their expensive work outside the control lock so the live
+                # watchdog and status/Stop requests remain responsive.
+                result, tracks = runtime.observations(frame)
+                with self._control:
+                    if self._stop.is_set():
+                        break
+                    motion_stamp = (
+                        round(index / runtime.fps * 1e9)
+                        if self.config.source == "video"
+                        else stamp
+                    )
+                    self._media_time = motion_stamp / 1e9
+                    self.log.context = dict(t_capture_ns=stamp, frame_id=index)
+                    self.log.write(
+                        "capture",
+                        source_id=frame.source_id,
+                        timestamp_origin="host_decode"
+                        if self.config.source == "video"
+                        else "host_acquisition",
+                        detector_status=result.status,
+                        tracks=tracks,
+                        media_t_ns=motion_stamp
+                        if self.config.source == "video"
+                        else None,
+                    )
+                    evidence, accepted, _ = self.identity.update(
+                        frame,
+                        tracks,
+                        upstream_available=result.status is DetectorStatus.OK,
+                    )
+                    prediction = self.motion.update(
+                        frame, accepted, motion_t_ns=motion_stamp
+                    )
+                    # Publish at the browser's 5 Hz cadence. Retaining only
+                    # every raw camera frame would evict a clicked image before
+                    # a human could react on fast cameras. Inference/evidence
+                    # still process every acquired frame, independently of JPEGs.
+                    now = self.clock()
+                    if (
+                        self._last_published is None
+                        or now - self._last_published >= 0.2
+                    ):
+                        self._last_published = now
+                        token = str(uuid4())
+                        encoded, jpeg = cv2.imencode(
+                            ".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 80]
+                        )
+                        if not encoded:
+                            raise RuntimeError("Could not encode pipeline frame")
+                        self._frames[token] = dict(
+                            frame=frame,
+                            tracks=deepcopy(tracks or []),
+                            jpeg=jpeg.tobytes(),
+                            captured_at=captured_at,
+                            epoch=self.epoch,
+                        )
+                        while len(self._frames) > 8:
+                            self._frames.popitem(last=False)
+                        identity_json = json.loads(
+                            json.dumps(evidence, default=json_value)
+                        )
+                        self._publish(
+                            frame_token=token,
+                            frame_id=index,
+                            t_capture_ns=stamp,
+                            image_size=[bgr.shape[1], bgr.shape[0]],
+                            tracks=tracks or [],
+                            detector_status=result.status.value,
+                            identity=identity_json,
+                            prediction=prediction,
+                            captured_at=captured_at,
+                            published_at=now,
+                        )
+                        self.log.write(
+                            "browser_frame",
+                            frame_token=token,
+                            coordinate_frame="original_image_pixels",
+                            prediction=prediction,
+                        )
+                    else:
+                        # Current controller/watchdog state can advance between
+                        # displayed frames. Image evidence retains its own IDs.
+                        self._publish()
+                index += 1
+                if self.config.source == "video":
+                    self._stop.wait(max(0, 1 / runtime.fps - (self.clock() - began)))
+        except Exception as exc:
+            terminal, error = "error", f"{type(exc).__name__}: {exc}"
+        finally:
+            with self._control:
+                if self.runtime is not None:
+                    try:
+                        self.runtime.close()
+                    except Exception as exc:
+                        terminal, error = (
+                            "error",
+                            f"Cleanup failed: {type(exc).__name__}: {exc}",
+                        )
+                if self._stop.is_set():
+                    self.log.write("operator_action", action="stop_pipeline")
+                self.log.write(
+                    "pipeline_end",
+                    status=terminal,
+                    error=error,
+                    action="stop" if self._stop.is_set() else "source_end",
+                )
+                self._frames.clear()
+                self._reference = None
+                self._publish(
+                    status=terminal,
+                    error=error,
+                    frame_token=None,
+                    tracks=[],
+                    identity=None,
+                    prediction=None,
+                    reference_token=None,
+                )
+                self.log.close()
+
+    def stop(self, run_id=None, epoch=None, timeout=5.0):
+        """Request shutdown, bounded join; a blocked worker remains STOPPING."""
+        with self._lifecycle:
+            if run_id is not None:
+                self._guard_tokens(run_id, epoch)
+            self._stop.set()
+            # Never wait for the inference lock before setting the stop event.
+            with self._view_lock:
+                if self.alive:
+                    self._view["pipeline"]["status"] = "stopping"
+            if self._thread is not None:
+                self._thread.join(timeout)
+        return self.snapshot()
+
+    def detach(self):
+        """Return UI ownership to simulation only after the worker has exited."""
+        with self._lifecycle:
+            if self.alive:
+                raise ValueError("Stop the camera before switching to simulation")
+            self.engaged = False
+
+    def _guard_tokens(self, run_id, epoch):
+        """Reject commands from another run or a previous target selection."""
+        view = self.snapshot()
+        if run_id != self.run_id or epoch != view.get("epoch"):
+            raise ValueError(
+                "Pipeline or selection changed; refresh before sending commands"
+            )
+
+    def _guard_running(self, run_id, epoch):
+        """Require a current session and actual running worker before mutation."""
+        self._guard_tokens(run_id, epoch)
+        if self._stop.is_set() or self.snapshot()["pipeline"]["status"] != "running":
+            raise ValueError("Pipeline is not running")
+
+    def enroll(self, run_id, epoch, frame_token, track_id):
+        """Enroll only a bounded-age, exact displayed frame and observed track."""
+        import cv2
+
+        with self._control:
+            self._guard_running(run_id, epoch)
+            cached = self._frames.get(frame_token)
+            if (
+                cached is None
+                or cached["epoch"] != self.epoch
+                or self.clock() - cached["captured_at"] > self.selection_ttl
+            ):
+                raise ValueError(
+                    "Displayed frame expired; click a person in the current video"
+                )
+            track = next(
+                (t for t in cached["tracks"] if t["track_id"] == track_id), None
+            )
+            if track is None:
+                raise ValueError("Selected track is absent from the displayed frame")
+            x1, y1, x2, y2 = track["bbox_xyxy"]
+            h, w = cached["frame"].rgb.shape[:2]
+            crop = cached["frame"].rgb[
+                max(0, int(y1)) : min(h, int(y2)), max(0, int(x1)) : min(w, int(x2))
+            ]
+            if crop.size == 0:
+                raise ValueError("Selected reference crop is empty")
+            ok, reference = cv2.imencode(".jpg", cv2.cvtColor(crop, cv2.COLOR_RGB2BGR))
+            if not ok:
+                raise ValueError("Could not encode selected reference")
+            self.identity.enroll(cached["frame"], track)
+            self.motion.history.clear()
+            self.epoch = str(uuid4())
+            token = str(uuid4())
+            self._reference = (token, reference.tobytes())
+            self._frames.clear()
+            self._publish(
+                frame_token=None,
+                tracks=[],
+                identity=None,
+                prediction=None,
+                reference_token=token,
+            )
+            return self.snapshot()
+
+    def clear(self, run_id, epoch):
+        """Clear verifier, histories and route together; preserve supplied map/pose."""
+        with self._control:
+            self._guard_running(run_id, epoch)
+            scene = replace(self.controller.scene, camera=self.controller.camera)
+            self.log.write("operator_action", action="clear_target")
+            self.runtime.verifier.clear_target()
+            self.controller = RecoveryController(
+                scene,
+                mode="external",
+                clock=self._controller_clock,
+                episode_log=self.log,
+            )
+            self.identity = IdentityRecoveryBridge(
+                self.controller, self.runtime.verifier, self.log
+            )
+            self.motion = MotionObservationBridge(
+                self.log, stationary=self.motion.stationary
+            )
+            self.epoch = str(uuid4())
+            self._reference = None
+            self._frames.clear()
+            self._publish(
+                frame_token=None,
+                tracks=[],
+                identity=None,
+                prediction=None,
+                reference_token=None,
+            )
+            return self.snapshot()
+
+    def stationary(self, run_id, epoch, value):
+        """Log operator stationarity; reset prediction history on either declaration."""
+        with self._control:
+            self._guard_running(run_id, epoch)
+            self.motion.set_stationary(value)
+            self._publish(prediction=None)
+            return self.snapshot()
+
+    def pose(self, epoch, position):
+        """Accept supplied metric pose; image history cannot survive camera travel."""
+        with self._control:
+            self._guard_running(self.run_id, epoch)
+            self.controller.set_camera(position)
+            self.motion.set_stationary(False)
+            self._publish(prediction=None)
+            return self.snapshot()
+
+    def acknowledge(self, epoch, plan_id, waypoint_index):
+        """Acknowledge physical arrival once, then invalidate image-motion history."""
+        with self._control:
+            self._guard_running(self.run_id, epoch)
+            self.controller.acknowledge(plan_id, waypoint_index)
+            self.motion.set_stationary(False)
+            self._publish(prediction=None)
+            return self.snapshot()
+
+    def tick(self):
+        """Advance live silence even while detection is busy; never block a poll."""
+        if not self._control.acquire(blocking=False):
+            return
+        try:
+            if self.snapshot().get("pipeline", {}).get("status") == "running":
+                self.controller.tick()
+                self._publish()
+        finally:
+            self._control.release()
+
+    def jpeg(self, run_id, token, reference=False):
+        """Return only a retained frame/reference from the current run."""
+        with self._control:
+            if run_id != self.run_id:
+                raise ValueError("Pipeline changed; refresh video")
+            if reference:
+                if self._reference and self._reference[0] == token:
+                    return self._reference[1]
+            elif token in self._frames:
+                return self._frames[token]["jpeg"]
+            raise KeyError("Frame/reference is no longer retained")
+
+    def episode_data(self, run_id):
+        """Freeze flushed JSONL under the writer lock before HTTP sends it.
+
+        Streaming the actively growing file directly could race Content-Length
+        or return a partially appended event. Only metadata is copied here.
+        """
+        with self._control:
+            if not self.engaged or run_id != self.run_id:
+                raise ValueError("Pipeline changed; refresh state")
+            return self.log.path.name, self.log.path.read_bytes()

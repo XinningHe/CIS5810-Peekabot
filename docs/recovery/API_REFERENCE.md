@@ -211,8 +211,9 @@ def EpisodeLog.write(self, kind, *, t_capture_ns=None, frame_id=None, **payload)
 
 Record a JSONL event; use current frame context for nested operations.
 
-The client calls this sequentially on one thread. No images/embeddings
-are accepted by the serializer; human outcome labels use a sidecar.
+Callers serialize writes: the native loop or browser session control
+lock owns ordering. No images/embeddings are accepted by the serializer;
+human outcome labels use a sidecar.
 
 ### `EpisodeLog.close`
 
@@ -782,10 +783,50 @@ source_id: str = Field(min_length=1, max_length=128)
 
 Explicit upstream identity decision; no image/model score accepted.
 
+### `PipelineStartInput`
+
+```python
+source: Literal['webcam', 'video'] = 'webcam'
+camera: int = Field(default=0, ge=0, le=20)
+video_path: str = Field(default='', max_length=4096)
+checkpoint: str = Field(default='.venv-runtime/models/osnet_x0_25_msmt17.pth', max_length=4096)
+detector_config: str = 'configs/detector_baseline.yaml'
+identity_config: str = 'configs/identity_baseline.yaml'
+device: Literal['cpu', 'auto', 'mps'] = 'cpu'
+stationary: StrictBool = False
+```
+
+Explicitly start a server-side source with real inference and a fresh log.
+
+### `PipelineCommandInput`
+
+```python
+run_id: str
+```
+
+Run and selection generation guards for browser pipeline mutations.
+
+### `EnrollmentInput`
+
+```python
+frame_token: str
+track_id: int = Field(ge=0)
+```
+
+Identify the exact frame/track shown when the user clicked.
+
+### `StationaryInput`
+
+```python
+stationary: StrictBool
+```
+
+Operator declaration, not a camera-motion estimate.
+
 ### `create_app`
 
 ```python
-def create_app(controller: RecoveryController | None=None, run_clock: bool=True) -> FastAPI
+def create_app(controller: RecoveryController | None=None, run_clock: bool=True, pipeline: PipelineSession | None=None) -> FastAPI
 ```
 
 Build isolated service. Inject controller/disable clock for fake-time tests.
@@ -840,7 +881,7 @@ Run CPU planning in a worker thread and serialize with writes.
 def create_app.ui()
 ```
 
-Output: map UI with simulation and external-evidence modes.
+Output: real video/identity/recovery dashboard and separate map simulation.
 
 ### `create_app.health`
 
@@ -903,6 +944,290 @@ Input: fresh selected-target approval or missing evidence.
 
 Output: snapshot. Upstream owns identity decisions; service never
 infers identity from presence. HTTP 409 rejects wrong mode/order/source.
+
+### `create_app.pipeline_call`
+
+```python
+def create_app.pipeline_call(operation)
+```
+
+Translate rejected lifecycle/selection commands to explicit HTTP 409.
+
+### `create_app.pipeline_start`
+
+```python
+def create_app.pipeline_start(body: PipelineStartInput)
+```
+
+Start real models/camera asynchronously; subsequent polls show readiness/errors.
+
+### `create_app.pipeline_stop`
+
+```python
+def create_app.pipeline_stop(body: PipelineCommandInput)
+```
+
+Request release of camera/models; STOPPING never permits another acquisition.
+
+### `create_app.pipeline_enroll`
+
+```python
+def create_app.pipeline_enroll(body: EnrollmentInput)
+```
+
+Enroll the exact displayed current observation, not a guessed tracker ID.
+
+### `create_app.pipeline_clear`
+
+```python
+def create_app.pipeline_clear(body: PipelineCommandInput)
+```
+
+Clear reference, identity, predictions, and guidance while keeping the map.
+
+### `create_app.pipeline_stationary`
+
+```python
+def create_app.pipeline_stationary(body: StationaryInput)
+```
+
+Declare camera motion/stationarity and discard previous image velocity.
+
+### `create_app.pipeline_frame`
+
+```python
+def create_app.pipeline_frame(token: str, run_id: str)
+```
+
+Serve token-matched JPEG; no cache or substitution with a newer frame.
+
+### `create_app.pipeline_reference`
+
+```python
+def create_app.pipeline_reference(token: str, run_id: str)
+```
+
+Serve only the current selected person's reference crop.
+
+### `create_app.pipeline_episode`
+
+```python
+def create_app.pipeline_episode(run_id: str)
+```
+
+Download this run's flushed system metadata, not raw RGB or human labels.
+
+## peekabot/web/pipeline.py
+
+One real acquisition worker, identity session, controller, and episode log.
+
+Heavy detection runs on a worker, not the HTTP event loop. A control lock
+serializes verifier/controller mutations; a separate view lock keeps status
+reads responsive. JPEGs and metadata share immutable frame tokens, so browser
+clicks cannot silently select a different frame. Models are loaded only on Start.
+
+### `PipelineConfig`
+
+```python
+scene: Scene
+source: str = 'webcam'
+camera: int = 0
+video_path: str = ''
+checkpoint: str = '.venv-runtime/models/osnet_x0_25_msmt17.pth'
+detector_config: str = 'configs/detector_baseline.yaml'
+identity_config: str = 'configs/identity_baseline.yaml'
+device: str = 'cpu'
+stationary: bool = False
+```
+
+Local source/model paths; supplied metric scene never comes from pixels.
+
+### `RealPipelineRuntime`
+
+Actual OpenCV/YOLO/ByteTrack/OSNet runtime; no simulated fallback.
+
+### `RealPipelineRuntime.__init__`
+
+```python
+def RealPipelineRuntime.__init__(self, config)
+```
+
+Load real models and warm them before opening the requested source.
+
+### `RealPipelineRuntime.read`
+
+```python
+def RealPipelineRuntime.read(self)
+```
+
+Return an acquired BGR frame, or None at EOF/camera failure.
+
+### `RealPipelineRuntime.observations`
+
+```python
+def RealPipelineRuntime.observations(self, frame)
+```
+
+Run real detection and tracking against the original RGB frame.
+
+### `RealPipelineRuntime.close`
+
+```python
+def RealPipelineRuntime.close(self)
+```
+
+Release partial initialization as well as normally running models.
+
+### `PipelineSession`
+
+Serialized local live session with bounded image retention and status cache.
+
+### `PipelineSession.__init__`
+
+```python
+def PipelineSession.__init__(self, runtime_factory=RealPipelineRuntime, episode_dir='episodes', clock=time.perf_counter, selection_ttl=3.0)
+```
+
+Allow explicit runtime injection for synthetic tests, never HTTP users.
+
+### `PipelineSession.alive`
+
+```python
+def PipelineSession.alive(self)
+```
+
+A stopping worker still owns its camera; refuse another Start.
+
+### `PipelineSession.start`
+
+```python
+def PipelineSession.start(self, config)
+```
+
+Start asynchronously and return STARTING without blocking on model loads.
+
+### `PipelineSession._publish`
+
+```python
+def PipelineSession._publish(self, **updates)
+```
+
+Caller holds control lock; publish a detached JSON-safe view atomically.
+
+### `PipelineSession.snapshot`
+
+```python
+def PipelineSession.snapshot(self)
+```
+
+Read cached state without waiting for inference or adding evidence.
+
+### `PipelineSession._run`
+
+```python
+def PipelineSession._run(self)
+```
+
+Own capture and cleanup; publish failures instead of substituting data.
+
+### `PipelineSession.stop`
+
+```python
+def PipelineSession.stop(self, run_id=None, epoch=None, timeout=5.0)
+```
+
+Request shutdown, bounded join; a blocked worker remains STOPPING.
+
+### `PipelineSession.detach`
+
+```python
+def PipelineSession.detach(self)
+```
+
+Return UI ownership to simulation only after the worker has exited.
+
+### `PipelineSession._guard_tokens`
+
+```python
+def PipelineSession._guard_tokens(self, run_id, epoch)
+```
+
+Reject commands from another run or a previous target selection.
+
+### `PipelineSession._guard_running`
+
+```python
+def PipelineSession._guard_running(self, run_id, epoch)
+```
+
+Require a current session and actual running worker before mutation.
+
+### `PipelineSession.enroll`
+
+```python
+def PipelineSession.enroll(self, run_id, epoch, frame_token, track_id)
+```
+
+Enroll only a bounded-age, exact displayed frame and observed track.
+
+### `PipelineSession.clear`
+
+```python
+def PipelineSession.clear(self, run_id, epoch)
+```
+
+Clear verifier, histories and route together; preserve supplied map/pose.
+
+### `PipelineSession.stationary`
+
+```python
+def PipelineSession.stationary(self, run_id, epoch, value)
+```
+
+Log operator stationarity; reset prediction history on either declaration.
+
+### `PipelineSession.pose`
+
+```python
+def PipelineSession.pose(self, epoch, position)
+```
+
+Accept supplied metric pose; image history cannot survive camera travel.
+
+### `PipelineSession.acknowledge`
+
+```python
+def PipelineSession.acknowledge(self, epoch, plan_id, waypoint_index)
+```
+
+Acknowledge physical arrival once, then invalidate image-motion history.
+
+### `PipelineSession.tick`
+
+```python
+def PipelineSession.tick(self)
+```
+
+Advance live silence even while detection is busy; never block a poll.
+
+### `PipelineSession.jpeg`
+
+```python
+def PipelineSession.jpeg(self, run_id, token, reference=False)
+```
+
+Return only a retained frame/reference from the current run.
+
+### `PipelineSession.episode_data`
+
+```python
+def PipelineSession.episode_data(self, run_id)
+```
+
+Freeze flushed JSONL under the writer lock before HTTP sends it.
+
+Streaming the actively growing file directly could race Content-Length
+or return a partially appended event. Only metadata is copied here.
 
 ## peekabot/identity/__init__.py
 
