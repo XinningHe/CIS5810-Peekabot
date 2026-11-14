@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Peekabot Recovery Map</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <small>PEEKABOT / RECOVERY LAB</small>
+        <h1>Find a revealing viewpoint.</h1>
+      </div>
+      <span id="state" class="badge">CONNECTING</span>
+    </header>
+    <main>
+      <section class="panel">
+        <div class="panelhead">
+          <h2>Recovery map</h2>
+          <span>metres · supplied geometry</span>
+        </div>
+        <canvas
+          id="map"
+          width="640"
+          height="480"
+          aria-label="Recovery scene and numbered waypoint path"
+        ></canvas>
+        <p>
+          Blue: route · yellow: selected viewpoint · green dots: feasible
+          candidates. Click to supply a measured camera position.
+        </p>
+      </section>
+      <section class="panel">
+        <small>NEXT ACTION</small>
+        <h2 id="instruction">Connecting…</h2>
+        <p id="facts"></p>
+        <p id="evidence"></p>
+        <div class="buttons">
+          <button id="select">Select target</button
+          ><button id="occlude">Move to occluded view</button
+          ><button id="ack">Acknowledge waypoint</button
+          ><button id="reset">Reset simulation</button>
+        </div>
+        <p id="error" role="alert"></p>
+        <p id="help">
+          Simulation uses the map's sightline as evidence. External mode accepts
+          explicit upstream selected-target approval; the service does not infer
+          identity.
+        </p>
+        <p>
+          Camera position is operator supplied. The arrow is the desired viewing
+          direction. Reach a waypoint physically before acknowledging it.
+        </p>
+        <a href="/docs" target="_blank">REST API</a>
+      </section>
+      <details class="panel">
+        <summary>Scene configuration</summary>
+        <p>
+          Edit mode to “external” for a detector/verifier connection. All
+          coordinates are metres. Unknown real-world space must not be assumed
+          free; this demo map is supplied and complete.
+        </p>
+        <textarea
+          id="config"
+          rows="16"
+          spellcheck="false"
+          aria-label="Scene configuration"
+        ></textarea
+        ><button id="apply">Apply and reset</button>
+      </details>
+    </main>
+    <script src="/assets/map.js"></script>
+  </body>
+</html>

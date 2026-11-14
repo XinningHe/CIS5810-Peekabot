@@ -180,11 +180,50 @@ class Supervisor:
 
         return self.state
 
+    @property
+    def can_replan(self) -> bool:
+        """Whether an active recovery episode can accept a new route request.
+
+        Initial acquisition VERIFY is excluded: no tracked target has been
+        lost yet. This read-only property avoids controller access to counters.
+        """
+        return (
+            self._selected
+            and self._loss_started is not None
+            and (
+                self.state in (State.COAST, State.PLAN, State.MOVE)
+                or (self.state == State.VERIFY and self._resume_state != State.VERIFY)
+            )
+        )
+
+    def request_replan(self, now: float) -> State:
+        """Invalidate recovery guidance after a supplied pose changes.
+
+        Args:
+            now: Monotonic seconds on the same clock as observe/tick.
+
+        Returns:
+            PLAN, or LOST if the original episode deadline has elapsed.
+
+        Raises:
+            ValueError: No active recovery, or invalid/backward time.
+
+        Reset the confirmation streak, but retain the original loss start.
+        The controller owns and discards the previous route itself.
+        """
+        if not self.can_replan:
+            raise ValueError("Replanning requires an active recovery episode")
+        self._check_time(now)
+        self._advance(now)
+        if self.state != State.LOST:
+            self.state = State.PLAN
+            self._streak = 0
+            self._resume_state = State.PLAN
+        return self.state
+
     def _check_time(self, now: float) -> None:
         """Validate monotonic seconds before changing the clock."""
-        if not isfinite(now) or (
-            self._last_time is not None and now < self._last_time
-        ):
+        if not isfinite(now) or (self._last_time is not None and now < self._last_time):
             raise ValueError("Time must be finite and nondecreasing")
 
         self._last_time = now
@@ -218,8 +257,5 @@ class Supervisor:
             if elapsed >= self.deadline_seconds:
                 self.state = State.LOST
 
-            elif (
-                self.state == State.COAST
-                and elapsed >= self.coast_seconds
-            ):
+            elif self.state == State.COAST and elapsed >= self.coast_seconds:
                 self.state = State.PLAN

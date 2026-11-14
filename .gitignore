@@ -5,7 +5,16 @@ __pycache__/
 
 # Virtual environments
 .venv/
+.venv-runtime/
+episodes/
+recordings/
 venv/
+
+# Local credentials; documented example files may be versioned deliberately.
+.env
+.env.*
+!.env.example
+.aws/
 
 # Test output
 .pytest_cache/
@@ -21,3 +30,12 @@ htmlcov/
 
 # Downloaded model weights
 *.pt
+*.pth
+*.onnx
+
+# Local web validation
+node_modules/
+.ruff_cache/
+validation/
+build/
+dist/

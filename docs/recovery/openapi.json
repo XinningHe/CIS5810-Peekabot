@@ -1,0 +1,492 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Peekabot recovery map",
+    "version": "0.2.0"
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "Health",
+        "description": "Output: liveness only, not physical scene/model readiness.",
+        "operationId": "health_healthz_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/state": {
+      "get": {
+        "summary": "State",
+        "description": "Output: read-only snapshot; GET cannot add confirmation evidence.",
+        "operationId": "state_api_v1_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reset": {
+      "post": {
+        "summary": "Reset",
+        "description": "Input: complete/partial configuration. Output: fresh IDLE/epoch.\n\nInvalid replacement leaves the current session untouched. Reset is the\nexplicit global operation; other mutations require an epoch guard.",
+        "operationId": "reset_api_v1_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/select": {
+      "post": {
+        "summary": "Select",
+        "description": "Input: selected-target label/current epoch. Output: VERIFY/new epoch.",
+        "operationId": "select_api_v1_select_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pose": {
+      "post": {
+        "summary": "Pose",
+        "description": "Input: measured position/epoch. Output: invalidated/replanned state.",
+        "operationId": "pose_api_v1_pose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/waypoints/ack": {
+      "post": {
+        "summary": "Acknowledge",
+        "description": "Input: epoch, plan ID, next index. Output: advanced supplied pose.",
+        "operationId": "acknowledge_api_v1_waypoints_ack_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AckInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/observations": {
+      "post": {
+        "summary": "Observe",
+        "description": "Input: fresh selected-target approval or missing evidence.\n\nOutput: snapshot. Upstream owns identity decisions; service never\ninfers identity from presence. HTTP 409 rejects wrong mode/order/source.",
+        "operationId": "observe_api_v1_observations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AckInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "plan_id": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Plan Id"
+          },
+          "waypoint_index": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Waypoint Index"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "plan_id",
+          "waypoint_index"
+        ],
+        "title": "AckInput",
+        "description": "Acknowledgment for exactly one route version and waypoint index."
+      },
+      "EvidenceInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "target_confirmed": {
+            "type": "boolean",
+            "title": "Target Confirmed"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Sequence"
+          },
+          "source_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "target_confirmed",
+          "sequence",
+          "source_id"
+        ],
+        "title": "EvidenceInput",
+        "description": "Explicit upstream identity decision; no image/model score accepted."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "PointInput": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "PointInput",
+        "description": "A world-plane position in metres."
+      },
+      "PoseInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "position": {
+            "$ref": "#/components/schemas/PointInput"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "position"
+        ],
+        "title": "PoseInput",
+        "description": "Operator-supplied camera position."
+      },
+      "RectInput": {
+        "properties": {
+          "xmin": {
+            "type": "number",
+            "title": "Xmin"
+          },
+          "ymin": {
+            "type": "number",
+            "title": "Ymin"
+          },
+          "xmax": {
+            "type": "number",
+            "title": "Xmax"
+          },
+          "ymax": {
+            "type": "number",
+            "title": "Ymax"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "xmin",
+          "ymin",
+          "xmax",
+          "ymax"
+        ],
+        "title": "RectInput",
+        "description": "A supplied closed rectangular obstacle footprint in metres."
+      },
+      "SelectionInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target Id",
+            "default": "target"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch"
+        ],
+        "title": "SelectionInput",
+        "description": "Explicit selected target label; no image identity inference here."
+      },
+      "SessionInput": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "simulation",
+              "external"
+            ],
+            "title": "Mode",
+            "default": "simulation"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width",
+            "default": 4.0
+          },
+          "height": {
+            "type": "number",
+            "title": "Height",
+            "default": 3.0
+          },
+          "obstacles": {
+            "items": {
+              "$ref": "#/components/schemas/RectInput"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Obstacles"
+          },
+          "target": {
+            "$ref": "#/components/schemas/PointInput"
+          },
+          "camera": {
+            "$ref": "#/components/schemas/PointInput"
+          },
+          "clearance": {
+            "type": "number",
+            "title": "Clearance",
+            "default": 0.12
+          },
+          "resolution": {
+            "type": "number",
+            "title": "Resolution",
+            "default": 0.1
+          },
+          "budget": {
+            "type": "number",
+            "title": "Budget",
+            "default": 4.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SessionInput",
+        "description": "New session configuration; unspecified fields use these defaults."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

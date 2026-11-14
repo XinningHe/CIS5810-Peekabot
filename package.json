@@ -1,0 +1,10 @@
+{
+  "name": "peekabot-map-validation",
+  "private": true,
+  "scripts": {
+    "test:browser": "node scripts/validate_browser.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

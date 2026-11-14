@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "peekabot-detector"
 version = "0.1.0"
-description = "Peekabot M1A frame detector"
+description = "Peekabot detection, tracking, and known-map recovery"
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.24,<3",
@@ -13,14 +13,27 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-yolo = ["ultralytics==8.4.158"]
+yolo = ["ultralytics==8.4.158", "lap>=0.5.12,<1"]
+identity = [
+  "torch>=2.2,<3",
+  "torchvision>=0.17,<1",
+  "Cython>=3,<4",
+  "scipy>=1.11,<2",
+  "h5py>=3,<4",
+  "yacs>=0.1.8,<1",
+  "gdown>=5,<7",
+  "tensorboard>=2.14,<3",
+]
 video = ["opencv-python>=4.8,<5"]
-test = ["pytest>=8,<9"]
+web = ["fastapi==0.141.1", "uvicorn==0.52.1"]
+test = ["pytest>=8,<9", "fastapi==0.141.1", "httpx==0.28.1"]
+
+[tool.setuptools.package-data]
+"peekabot.web" = ["static/*"]
 
 [tool.setuptools.packages.find]
 include = ["peekabot*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
-
+addopts = "-q --import-mode=importlib"

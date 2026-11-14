@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Peekabot · Recovery</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header>
+    <div><small>PEEKABOT / RECOVERY BASELINE</small><h1>Track. Lose. Recover.</h1></div>
+    <div class="header-status"><span id="mode">simulation</span><span id="state" class="badge">CONNECTING</span></div>
+  </header>
+  <main>
+    <section class="panel map-panel">
+      <div class="panel-head"><h2>Recovery · top view</h2><span>Supplied map · metres</span></div>
+      <div class="map-layout">
+        <div><canvas id="map" width="720" height="480" aria-label="Top-down recovery map"></canvas>
+          <p class="legend"><span class="dot camera-dot"></span>Camera <span class="dot target-dot"></span>Remembered target <span class="dot route-dot"></span>Route <span class="dot candidate-dot"></span>Candidate viewpoints</p>
+        </div>
+        <aside>
+          <small>NEXT ACTION</small><h3 id="instruction">Connecting…</h3>
+          <dl>
+            <dt>Camera position</dt><dd id="camera-position">—</dd>
+            <dt>Selected viewpoint</dt><dd id="viewpoint">—</dd>
+            <dt>Planned travel</dt><dd id="travel">—</dd>
+            <dt>Next waypoint</dt><dd id="next">—</dd>
+            <dt>Evidence source</dt><dd id="evidence-source">—</dd>
+          </dl>
+          <button id="ack" disabled>Acknowledge waypoint arrival</button>
+          <p>Camera position changes only when you supply a position or acknowledge an arrival. Map clicks are setup edits.</p>
+        </aside>
+      </div>
+    </section>
+    <section class="panel reference-panel">
+      <div class="panel-head"><h2>Saved reference frame</h2><span id="saved-time">No reference yet</span></div>
+      <canvas id="saved" width="640" height="360" aria-label="Frozen reference frame"></canvas>
+      <p id="reference-info">Draw a box around a distinctive object or shirt region in the live feed, then press Track.</p>
+    </section>
+    <section class="panel live-panel">
+      <div class="panel-head"><h2>Current webcam feed</h2><span id="camera-status">Camera off</span></div>
+      <canvas id="live" width="640" height="360" aria-label="Live webcam and target selection"></canvas>
+      <video id="video" autoplay playsinline muted hidden></video>
+      <p id="match-status">Select a region by dragging a box on the live feed.</p>
+    </section>
+    <section class="controls">
+      <div class="buttons">
+        <button id="start">Start webcam</button>
+        <select id="camera-choice" aria-label="Choose webcam"><option value="">Default webcam</option></select>
+        <button id="track" class="primary" disabled>Track</button>
+        <button id="stop">Stop webcam</button>
+        <button id="reset">Reset simulation</button>
+        <button id="occlude" disabled>Occlude simulated target</button>
+      </div>
+      <p id="error" role="alert"></p>
+      <p class="scope">Webcam mode uses a fixed visual patch as an appearance proxy. Large rotations, scale changes and similar patches can defeat it. Scene geometry and target world position are supplied; no depth or live camera localization is inferred.</p>
+    </section>
+    <details class="panel configuration">
+      <summary>Scene configuration and REST API</summary>
+      <p>Measure the camera, remembered target, and obstacle footprint. World x increases right, y increases upward. Applying a scene clears tracking; press Track again. Clearance is the observer's conservative footprint margin.</p>
+      <textarea id="config" rows="14" spellcheck="false" aria-label="Scene JSON"></textarea>
+      <button id="apply">Apply measured scene</button><a href="/docs" target="_blank" rel="noopener">REST API reference</a>
+    </details>
+    <details class="panel timeline"><summary>State-machine event log</summary><ol id="events"></ol></details>
+  </main>
+  <script src="/assets/tracker.js"></script><script src="/assets/ui.js"></script>
+</body>
+</html>
