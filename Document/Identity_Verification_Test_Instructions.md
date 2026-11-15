@@ -17,10 +17,10 @@ Identity verification uses body appearance. It does not perform face recognition
 
 Run all commands from the repository root.
 
-The project virtual environment must contain the detector, video, tracker, and identity dependencies. The OSNet checkpoint must exist at:
+Complete the [inference setup](../docs/recovery/IDENTITY_MOTION_STARTUP.md) first. This standalone identity test uses the same `.venv-runtime` environment as the integrated dashboard. The OSNet checkpoint must exist at:
 
 ```text
-.venv/models/osnet_x0_25_msmt17.pth
+.venv-runtime/models/osnet_x0_25_msmt17.pth
 ```
 
 The expected checkpoint SHA-256 is:
@@ -32,7 +32,7 @@ cf55163d78fc44c62c82f85ab62d39f10438679b5abe8c698ae08cfa84aa6e18
 Verify it with:
 
 ```bash
-shasum -a 256 .venv/models/osnet_x0_25_msmt17.pth
+shasum -a 256 .venv-runtime/models/osnet_x0_25_msmt17.pth
 ```
 
 Before testing with another participant, explain that the application processes body-appearance features locally. Do not record or save video without the participant's knowledge and permission.
@@ -52,19 +52,19 @@ If macOS has not already granted camera access:
 Run:
 
 ```bash
-.venv/bin/python examples/run_identity_webcam.py \
+.venv-runtime/bin/python examples/run_identity_webcam.py \
   --camera 0 \
-  --checkpoint .venv/models/osnet_x0_25_msmt17.pth
+  --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth
 ```
 
 Optional configuration arguments:
 
 ```bash
-.venv/bin/python examples/run_identity_webcam.py \
+.venv-runtime/bin/python examples/run_identity_webcam.py \
   --camera 0 \
   --detector-config configs/detector_baseline.yaml \
   --identity-config configs/identity_baseline.yaml \
-  --checkpoint .venv/models/osnet_x0_25_msmt17.pth
+  --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth
 ```
 
 If camera index `0` is not the intended camera, try `--camera 1` or another available index.
@@ -269,7 +269,7 @@ Then benchmark the complete pipeline before selecting a final value.
 Install the declared YOLO/tracker dependencies:
 
 ```bash
-.venv/bin/pip install -e '.[yolo]'
+.venv-runtime/bin/pip install -e '.[yolo]'
 ```
 
 ## 13. Test Record

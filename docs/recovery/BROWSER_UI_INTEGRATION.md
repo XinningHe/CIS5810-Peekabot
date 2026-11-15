@@ -1,220 +1,104 @@
-# Shared browser pipeline
+# Browser pipeline
 
-The browser now displays the real detection → tracking → identity → motion →
-recovery pipeline, with one controller, supplied map, and episode log.
-Standalone native video and legacy map simulation remain available.
+The dashboard runs detection, tracking, appearance verification, pixel prediction,
+and supplied-map recovery in one server-owned session.
+[Setup](IDENTITY_MOTION_STARTUP.md) covers dependencies and weights.
 
-**Branch:** `feature/browser-pipeline-ui`, based on integration commit `541b450`.
-This guide describes the browser feature branch; implementation and validation
-were completed before publication.
-
-## Start here
-
-Stop any old Uvicorn server with **Ctrl+C**. From the repository root, copy this
-single command into Terminal and press Enter:
+## Start and operate
 
 ```sh
 .venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-Open **http://localhost:8000**. Use this inference environment rather than the
-web/test-only `.venv` for real camera operation. No model or camera is opened
-until **Start real pipeline**. CPU and the locally verified OSNet checkpoint
-are defaults; settings are editable under **Real model settings**. Missing
-packages, weights, source files, and camera errors appear explicitly.
+Open http://localhost:8000. The camera is attached to the server machine; this
+path does not use browser `getUserMedia`. Run one worker and one acquisition
+client. The service is intended for one local operator.
 
-| Task | Browser action |
+| Task | Action |
 | --- | --- |
-| Start real perception | Choose Mac webcam/camera index, then Start real pipeline |
-| Enroll a person | Click their current video box; a reference crop appears |
-| Inspect evidence | Read MATCH/MISMATCH/UNKNOWN, reason, similarity, gallery size, approved tracker binding and pending rebinding |
-| Enable image prediction | Keep the camera still; click Camera stationary |
-| Move the camera | Click Camera moving before moving; history is discarded |
-| Change selected target | Click another current box or Clear selected person |
-| Supply measured geometry | Stop the source, edit Scene configuration, Apply and reset, then restart |
-| Supply a measured camera pose | Click the map; coordinates are supplied metres, not localization |
-| Acknowledge arrival | Use the current waypoint button only after physical arrival; prediction is disabled until a new stationary declaration |
-| Stop | Stop camera; models and capture are released by their owning worker |
-| Return to simulation | After Stop completes, Use / reset map simulation |
-| Inspect episode metadata | Download system JSONL; human outcomes use the separate annotation script |
+| Start | Choose camera index or a server-side video file; click Start real pipeline |
+| Select target | Click a current person box; the reference crop appears |
+| Inspect identity | Read status, reason, similarity, approved binding, and pending rebinding |
+| Enable prediction | Declare Camera stationary while the camera is fixed |
+| Move camera | Declare Camera moving first; history is cleared |
+| Change geometry | Stop, edit Scene configuration, apply/reset, then restart |
+| Update pose | Click the map to supply a measured camera position |
+| Acknowledge arrival | Click the current waypoint control after reaching it; prediction is disabled |
+| Clear target | Clear selected person resets identity/history/route |
+| Stop | Stop camera releases resources; wait until stopping completes |
+| Simulate | After Stop, use/reset map simulation |
+| Inspect log | Download system JSONL; annotate outcomes separately |
 
-The camera is attached to the **server Mac**. This is not browser webcam
-capture and does not request `getUserMedia` permission. Mac OS camera permission
-must allow the Python host. Use one Uvicorn worker and one acquisition client;
-do not run the native webcam client at the same time. This is a loopback local
-operator service, not an authenticated multiuser deployment.
+The predictor draws one center and search circle, not a future path. It uses
+verified observations from a stationary camera and expires after 1.5 seconds
+without one. Map target/pose are supplied metres; they are not inferred from
+the image. Use a constant-frame-rate file for playback.
 
-## What changed, and where to read it
-
-| File | Logic / reason |
-| --- | --- |
-| [web/pipeline.py](../../peekabot/web/pipeline.py) | `RealPipelineRuntime` loads actual OpenCV/YOLO/ByteTrack/OSNet; `PipelineSession` owns lifecycle, evidence, controller, frame cache, and log |
-| [web/app.py](../../peekabot/web/app.py) | New guarded source/enrollment/control/JPEG endpoints; existing state/map routes use the same live controller |
-| [pipeline.js](../../peekabot/web/static/pipeline.js) | Frame-matched video, pixel overlays, reference/evidence cards, guarded click selection and controls |
-| [map.js](../../peekabot/web/static/map.js) | Shared recovery map/state; simulation controls disabled while capture owns the session |
-| [index.html](../../peekabot/web/static/index.html), [style.css](../../peekabot/web/static/style.css) | Responsive video/evidence/dashboard layout and explicit coordinate boundary |
-| [test_pipeline.py](../../tests/web/test_pipeline.py) | Synthetic session/HTTP tests plus opt-in actual Chromium integration |
-| [test_pipeline_ui.cjs](../../scripts/test_pipeline_ui.cjs) | Delayed image races, click scaling, pending binding display, invalid coordinate dimensions, prediction clearing and stop guards |
-| [smoke_browser_pipeline.py](../../scripts/smoke_browser_pipeline.py) | Isolated real-model/camera HTTP/JPEG startup and shutdown check; no auto-selection |
-
-Start with `PipelineSession.start`, `_run`, `enroll`, `snapshot`, and `stop`, then
-read the route definitions and `renderPipeline` / `drawPipelineFrame`.
-The existing identity and motion bridges and predictor are reused. The planner,
-identity algorithm, detector, tracker, and native CLI are not replaced.
-
-## Data flow and ownership
-
-```mermaid
-flowchart LR
-    CAP[Server camera or recorded file] --> DET[Real detector and tracker]
-    DET --> ID[Identity verifier]
-    ID --> BR[Existing identity bridge]
-    BR --> CTRL[Shared recovery controller]
-    BR -->|Accepted observed center| MOT[Existing motion bridge and predictor]
-    GEO[Supplied metric map and target] --> CTRL
-    DET -->|Token-matched JPEG and boxes| UI[Browser video and evidence]
-    ID --> UI
-    MOT -->|Pixels only| UI
-    CTRL -->|State and metric route| UI
-    UI -->|Frame/run/epoch guarded click| ID
-    CTRL --> LOG[One system episode JSONL]
-    ID --> LOG
-    MOT --> LOG
-    UI -->|Operator actions| LOG
-```
+## Ownership and guards
 
 | Concern | Implementation |
 | --- | --- |
-| Models/camera ownership | One background thread owns acquisition and cleanup. HTTP Start returns `starting` while models load. |
-| Status responsiveness | A detached view cache has its own lock; polls never run inference or contribute confirmation evidence. |
-| Serialized decisions | A control lock serializes verifier, controller, histories, and log writes. Detection/tracking run outside it. |
-| Watchdog | The service clock can tick live recovery while detection is busy; it never manufactures positive evidence. |
-| Exact selection | JPEG, tracks, predictions and click use one immutable frame token. At most 8 published RGB/JPEG frames are retained; enrollment expires 3 seconds after acquisition. |
-| Selection generation | Enrollment and Clear rotate `epoch`. Every pipeline command includes `run_id` and latest epoch. Stale frames, absent IDs, old runs and old selections return 409. |
-| Stop/restart | Stop signals the worker and joins for up to 5 seconds. If blocked in a driver/model it stays `stopping`, disables guidance, and refuses another Start until the worker exits. |
-| Shutdown/error/EOF | Cleanup closes models/capture/log; terminal state clears retained images/references/current identity and prediction. Last controller state may remain visible, but movement permissions are false. |
-| Stationarity | Default off. Either motion declaration clears history; a supplied pose/waypoint arrival also disables it. |
-| Simulation | Mutually exclusive with a running/stopping pipeline. External observations and generic target selection cannot bypass the real verifier. |
+| Acquisition and models | One worker owns loading, capture, inference, and cleanup; Start returns asynchronously |
+| Status | A detached view cache keeps reads responsive; polling adds no identity evidence |
+| Decisions | A control lock serializes verifier, controller, motion history, and log changes |
+| Selection | JPEG/tracks/click share one frame token; eight published frames retained, enrollment expires after 3 s |
+| Display freshness | Frames older than 1 s are marked stale; cached predictions and selection are disabled |
+| Commands | Run ID and current epoch guard actions; enrollment/Clear rotate the epoch |
+| Routes | Plan ID and expected waypoint index reject old or repeated acknowledgments |
+| Stop | Signals the worker and joins for up to 5 s; blocked cleanup stays stopping and prevents another Start |
+| Error/EOF | Clear images/current evidence and disable movement; last controller state may remain visible |
+| Simulation | Mutually exclusive with an active/stopping real pipeline |
+| Stationarity | Default off; declarations, pose changes, and arrival acknowledgments clear history |
 
-JPEG publication and browser polling are capped around 5 Hz; inference and
-evidence still process each acquired frame. Eight published frames are retained
-to allow human selection without caching an unbounded video. Reference encoding
-uses the retained RGB crop, avoiding a second full BGR copy per retained image.
-The controller/watchdog can advance between displayed frames; the displayed
-image evidence retains its own frame/timestamp.
+JPEG publication and polling are capped around 5 Hz; inference processes each
+acquired frame. Clicks scale back to original pixels. Delayed image loads cannot
+replace a different run/frame/selection. Reference crops remain in memory.
 
-Images are decoded at original dimensions. JavaScript scales click positions
-back into original pixels before hit-testing the displayed boxes. Delayed
-JPEG loads cannot repaint a different frame/run/selection. Prediction drawing
-checks image dimensions and coordinate frame. A frame older than 1 second is
-labeled STALE FRAME; its cached prediction is not drawn as current and stale
-video clicks are disabled. This display flag retains the original verifier
-evidence and does not invent a new identity result. The reference crop is transient
-in memory, not silently written into the system log.
-
-### What prediction currently means
-
-The existing predictor returns one estimated center, image velocity, missing
-seconds and a search radius. The UI draws a cross/circle, not a future path or
-observed trail. With a current observation, missing time is zero and the center
-is anchored to the observation. During loss it extrapolates constant velocity
-for at most 1.5 seconds, then returns no estimate. At least three consecutive
-identity-approved samples spanning 0.05 seconds within the recent 0.5-second
-window are required for velocity estimation; otherwise velocity stays zero.
-Prediction is disabled until Camera stationary is declared.
-
-Future trajectory polylines/arrows, observed-trail rendering, and
-prediction-driven moving targets on the metric map are not implemented. State
-transitions and recognition on reappearance do not prove trajectory accuracy.
-
-### Coordinates and time
-
-- Video centers/boxes/search radius: original-image pixels, top-left origin,
-  x right / y down. Velocity is px/s. Prediction is never fed back as evidence.
-- Map/target/camera/route: supplied world metres. World target remains stationary;
-  there is no validated pixel-to-world conversion, camera localization, or
-  moving-target world prediction. The example map is not a measurement of the room.
-- Webcam freshness uses host monotonic acquisition nanoseconds; live recovery
-  deadlines use a running monotonic seconds clock.
-- Recorded playback uses frame index/FPS for supervisor/motion timing and is
-  paced for browser interaction. Use constant-frame-rate footage. Freshness
-  retains host decode timestamps. No evaluation footage exists yet.
+Webcam timestamps are host monotonic acquisition times. Live deadlines use
+monotonic seconds. Replay uses frame index/FPS for supervisor/motion timing
+and host decode timestamps for inference freshness.
 
 ## HTTP contract
 
-`GET /api/v1/state` returns the existing controller snapshot plus, in pipeline
-mode, a `pipeline` object: status, run ID, frame token/ID/capture timestamp,
-image size, detector status, current observed tracks, full identity result,
-prediction metadata, stationarity, reference token, model provenance, error,
-frame acquisition age, `frame_stale` display flag, and episode filename. The top-level `epoch` guards
-selection generation. No JPEG bytes or raw RGB arrays are included in JSON.
+`GET /api/v1/state` returns the controller snapshot and, in pipeline mode, a
+`pipeline` object: status, run ID, frame token/ID/capture time, image size,
+detector status, tracks, identity result, pixel prediction, stationarity,
+reference token, model provenance, error, frame age/staleness, and episode
+filename. JPEG bytes are fetched separately.
 
-| Method / route | Fields / response |
+| Method / route | Request or response |
 | --- | --- |
-| POST `/api/v1/pipeline/start` | `epoch`; optional `source` (`webcam`/`video`), `camera` (0–20), `video_path`, checkpoint/config paths, `device` (default CPU), `stationary` (default false). Uses current supplied scene/pose; returns fresh external controller/epoch and starting status. |
-| POST `/api/v1/pipeline/enroll` | `run_id`, `epoch`, `frame_token`, `track_id`. Successful reference enrollment returns VERIFY and rotates epoch. |
-| POST `/api/v1/pipeline/clear` | `run_id`, `epoch`. Clear reference/UID/history/route, preserve map/current supplied pose, rotate epoch. |
-| POST `/api/v1/pipeline/stationary` | `run_id`, `epoch`, strict boolean `stationary`. Clear prior image-motion fit. |
-| POST `/api/v1/pipeline/stop` | `run_id`, `epoch`. Return stopped or still-stopping snapshot; no new run while worker alive. |
-| GET `/api/v1/pipeline/frames/{token}.jpg?run_id=...` | Exact retained original-size JPEG; no newer-frame substitution. |
-| GET `/api/v1/pipeline/reference/{token}.jpg?run_id=...` | Current selected-person crop only. |
-| GET `/api/v1/pipeline/episode?run_id=...` | Shared flushed system metadata JSONL download. |
-| POST `/api/v1/pose` | Existing epoch + supplied position; operates on the live controller when engaged. |
-| POST `/api/v1/waypoints/ack` | Existing epoch/plan ID/waypoint index; operates on the same live controller. |
-| POST `/api/v1/reset` | Stop must complete first; reset to explicit map simulation/external REST session. |
+| POST `/api/v1/pipeline/start` | `epoch`; optional source (webcam/video), camera (0–20), video_path, checkpoint/config paths, device (CPU default), stationary (false default); returns starting state/new epoch |
+| POST `/api/v1/pipeline/enroll` | run_id, epoch, frame_token, track_id; returns VERIFY/new epoch |
+| POST `/api/v1/pipeline/clear` | run_id, epoch; clears selection/history/route and rotates epoch |
+| POST `/api/v1/pipeline/stationary` | run_id, epoch, strict boolean stationary |
+| POST `/api/v1/pipeline/stop` | run_id, epoch; returns stopped or stopping |
+| GET `/api/v1/pipeline/frames/{token}.jpg?run_id=...` | Exact retained original-size JPEG; no newer-frame substitution |
+| GET `/api/v1/pipeline/reference/{token}.jpg?run_id=...` | Current reference crop |
+| GET `/api/v1/pipeline/episode?run_id=...` | Flushed metadata log snapshot |
+| POST `/api/v1/pose` | epoch and supplied position; updates the live controller |
+| POST `/api/v1/waypoints/ack` | epoch, plan_id, waypoint_index; acknowledges the live route |
+| POST `/api/v1/reset` | Stop must complete first; resets map simulation/external session |
 
-Malformed fields/types return 422. Lifecycle/selection/run conflicts return 409;
-expired frame/reference resources return 404. JPEGs have `Cache-Control: no-store`.
-The browser reports rejected selections and asks for a fresh click; it never
-blindly retries an old command against a new epoch.
+Malformed inputs return 422, lifecycle/run/selection conflicts 409, and expired
+image resources 404. JPEG responses use `Cache-Control: no-store`. Do not retry
+a rejected command with a substituted new epoch.
 
-Actual JSON schemas are at `/docs` and `/openapi.json`; checked-in schema and
-[generated signatures](API_REFERENCE.md) are refreshed from current source.
+Interactive schemas are at /docs and /openapi.json. See [API](API.md) for
+external-evidence endpoints and snapshot fields, and [generated signatures](API_REFERENCE.md)
+for Python interfaces.
 
-## Logs and validation
+## Source and tests
 
-Each Start creates `episodes/browser-<run-id>.system.jsonl` (ignored by Git).
-The same log contains source/model configuration, capture stamps/observed
-tracks, identity results, predictions with coordinate metadata, transitions,
-plans, reference selection, stationarity, pose/arrival, Clear, Start/Stop, and
-failure/end events. JPEG/frame/reference buffers are memory-only. No video is
-recorded automatically. Human outcome labels remain separate and are never
-loaded by runtime; use [the annotation command](../../scripts/annotate_recovery_episode.py).
+Read `PipelineSession.start`, `_run`, `enroll`, `snapshot`, and `stop` in
+[web/pipeline.py](../../peekabot/web/pipeline.py), then routes in
+[web/app.py](../../peekabot/web/app.py) and rendering in
+[pipeline.js](../../peekabot/web/static/pipeline.js).
 
-Run checks from the repository root:
+Each Start creates `episodes/browser-<run-id>.system.jsonl`, shared by the
+modules and controls. Video and reference images are not automatically saved.
+For scored recordings use the separate [native metrics recorder](../../peekabot_metrics_toolkit/README.md).
+Do not run it concurrently with browser capture.
 
-```sh
-.venv-runtime/bin/python -m pytest
-.venv-runtime/bin/node scripts/test_pipeline_ui.cjs
-.venv-runtime/bin/python scripts/run_integration_checks.py
-```
-
-For an opt-in real Chromium test with an **explicit synthetic test runtime**:
-
-```sh
-.venv-runtime/bin/python -m pip install nodejs-wheel playwright
-.venv-runtime/bin/python -m playwright install chromium
-PEEKABOT_BROWSER_TESTS=1 .venv-runtime/bin/python -m pytest tests/web/test_pipeline.py -k real_browser
-```
-
-That test server labels itself **SYNTHETIC TEST FIXTURE**. It is not a selectable
-production mode. The local screenshot `validation/browser-pipeline.png` is an
-ignored synthetic-source test artifact, not a real recognition demonstration.
-
-Actual hardware/model/transport smoke, with **no automatic target enrollment**:
-
-```sh
-.venv-runtime/bin/python scripts/smoke_browser_pipeline.py --camera 0 --frames 3
-```
-
-Current validation: **161 tests passed**, one opt-in Chromium test skipped in
-the default suite; the opt-in Chromium test passed separately. JavaScript unit
-and syntax checks passed. The real HTTP camera smoke acquired **three real
-1920×1080 frames**, detector OK, fetched their exact JPEGs, and released capture
-on Stop. Identity stayed NOT_ENROLLED and prediction values were null.
-
-Still unvalidated: real selected-person recognition/occlusion recovery in the
-browser, real recorded-video evaluation, physical route execution, Docker
-image build/runtime, and map conversion/localization. Synthetic browser tests
-establish browser controls/rendering, not real ReID accuracy or physical success.
-CPU is the validated startup choice; earlier automatic MPS NMS failed.
+[Test commands and evidence limits](VALIDATION.md) distinguish synthetic browser
+checks, camera acquisition, and unvalidated physical recognition/recovery.

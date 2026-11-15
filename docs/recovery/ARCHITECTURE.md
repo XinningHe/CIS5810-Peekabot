@@ -1,135 +1,109 @@
-# Recovery architecture
+# Architecture
 
-Peekabot now includes real OSNet selected-person verification and Colin's
-stationary-camera image-motion predictor alongside the supplied-map recovery
-prototype. Recovery generates an observer path to a revealing view of a
-supplied stationary world target. Image predictions do not update that target:
-pixel-to-world conversion and camera localization are not implemented. No robot
-control is executed.
+Peekabot verifies one selected person's appearance, predicts short-term motion
+in the image, and plans observer movement using a supplied 2D scene.
 
-## Shared browser identity and motion runtime
+## Runtime ownership
 
-The recommended dashboard starts `peekabot.web.app:app` under the inference
-Python environment. `PipelineSession` owns one background acquisition worker,
-actual models, verifier, controller, motion bridge, and episode log. State and
-JPEGs share immutable frame tokens; HTTP clicks enroll only the exact displayed
-current observed crop. Capture, reference, evidence, predictions and recovery
-map are now shown together. Supplied metric positions are never inferred from
-video. See [browser architecture and lifecycle](BROWSER_UI_INTEGRATION.md).
+The recommended browser service runs `peekabot.web.app:app`.
+`PipelineSession` owns a capture worker, models, verifier, motion bridge,
+controller, frame cache, and episode log. HTTP reads use a detached view;
+commands serialize state changes. Inference does not run on the HTTP event loop.
+[Browser lifecycle and guards](BROWSER_UI_INTEGRATION.md) detail the implementation.
 
-The existing external-evidence/map API remains available when real capture is
-not engaged. Simulation is explicit and cannot inject evidence into an active
-real pipeline. Status reads use a separate detached cache; model inference does
-not run on the HTTP event loop. Stop/error/EOF disable movement guidance and
-release retained images. The standalone client below is an independent option.
+The native client (`python -m peekabot.recovery.video`) owns a separate session
+using the same bridges. The metrics recorder instruments this client.
+The standard-library patch-matching demo is an independent legacy prototype.
 
-## Native identity and motion runtime
+## Module contracts
 
-`python -m peekabot.recovery.video` owns an external-mode controller in-process.
-It runs detector → tracker → identity verification, forwards confirmation to
-the supervisor, and feeds only identity-accepted observations on the approved
-binding into motion history. Predictions are drawn on the original video in
-pixels. All modules share one episode log; human outcome labels use a separate
-sidecar that runtime never reads.
+| Module | Inputs | Outputs / responsibility |
+| --- | --- | --- |
+| Detector and tracker | RGB frame, source/frame IDs, capture time | Current observed boxes/temporary IDs or unavailable status |
+| Identity verifier | Original RGB and observed tracks; operator enrollment | Appearance evidence, scores, selected UID, approved/pending binding |
+| Identity bridge | Verifier result and external controller | Supervisor evidence; accepted observation only on approved binding |
+| Motion bridge/predictor | Accepted centers, timebase, stationary declaration | Nullable pixel center, velocity, missing age, and search radius |
+| Supervisor | Selection, confirmation evidence, clock, planning result | Lifecycle state and replanning eligibility |
+| Controller | Supervisor, scene, evidence, supplied pose/actions | Snapshot, route version, movement permissions |
+| Geometry/planner | Scene, start, goal, viewpoint settings | Visibility/clearance predicates, candidate reasons, route and desired yaw |
+| Browser worker/service | Source settings and guarded commands | Frame-matched video/evidence, shared controller/map, log download |
+| Episode log | System evidence/actions and frame context | Ordered JSONL events; no outcome ground truth |
 
-The native runtime is separate from the browser REST session below. It does
-not stream predictions to that browser. See the [README architecture](../../README.md#architecture)
-for the combined data flow and [startup guide](IDENTITY_MOTION_STARTUP.md) for
-exact interfaces, commands, source revisions, and validation limits.
+The detector score and tracker ID do not independently confirm identity.
+MATCH supports supervisor confirmation; motion history also requires the approved
+tracker binding. Predictions never become new observations.
+Unavailable/stale inference advances the watchdog, while valid missing or
+rejected target evidence is unconfirmed.
 
-## Browser map and legacy approval bridge
+## Coordinates and geometry
 
-The following diagram describes the browser-service path and the earlier
-operator-approval bridge, which remain available independently:
+- **Video:** original-image pixels, origin top-left, x right/y down; velocity
+  in px/s. Prediction assumes a stationary camera and expires after 1.5 s.
+- **Map:** supplied metres, x right/y up. Camera position is entered manually;
+  target position remains supplied and stationary.
+- **Yaw:** desired counterclockwise radians from +x toward the target, not
+  measured camera orientation.
+- **Time:** supervisor calls use monotonic seconds; frame contracts use ns.
+  Replay supervisor/motion time is frame index/FPS; freshness uses host decode time.
 
-```mermaid
-flowchart TD
-    D["Detector and tracker"] -->|Current observations| B["Tracker recovery bridge"]
-    I["Operator or identity verifier"] -->|Explicit approval| B
-    B --> C["Recovery controller"]
-    C <--> S["Supervisor"]
-    C --> V["Viewpoint selector"]
-    G["Supplied scene geometry"] --> V
-    V --> P["A star path planner"]
-    G --> P
-    C --> A["REST service"]
-    A --> U["Recovery map"]
-    U -->|Pose and waypoint acknowledgments| A
-    A --> C
-```
+There is no pixel-to-world conversion, camera localization, depth reconstruction,
+or moving-target world estimate. A supplied map route does not follow the
+predicted pixel position.
 
-## Modules and ownership
+The scene is a known bounded workspace with opaque rectangular footprints.
+Paths use clearance-inflated obstacles; sightlines use raw footprints. The model
+assumes target/observer heights and viewing direction make those footprints
+relevant. Unknown space is not inferred from RGB.
 
-| Module | Input | Output | Owns |
-|---|---|---|---|
-| `recovery/contracts.py` | Coordinates, rectangles, scene settings | Immutable validated Point/Rect/Scene | Units, map bounds, grid workload limits |
-| `recovery/geometry.py` | Scene and points | Visibility and clearance predicates | Exact closed-segment collision checks |
-| `recovery/planning.py` | Scene, start and goal | Waypoint tuple or None | Four-neighbour A*, endpoint connectors, path compression |
-| `recovery/viewpoints.py` | Scene, observer position, ring settings | Candidates, selected route, desired yaw | Feasible-view filtering and travel ranking |
-| `state_machine/machine.py` | Selection, approved evidence, clock and planner status | State and can_replan | Confirmation, silence, acquisition/recovery deadlines |
-| `recovery/controller.py` | Map, supervisor, evidence and operator actions | JSON-ready snapshot | Orchestration, route version, current supplied pose |
-| `recovery/tracker_bridge.py` | Existing detector result, tracker output and approval | Controller updates | Selected-track evidence translation; unknown vs missing |
-| `web/app.py` | REST requests | JSON/JPEG/static assets/OpenAPI | Shared live-session endpoints, validation, epoch guards, service clock |
-| `web/pipeline.py` | Actual source/model runtime, observed tracks, commands | Coherent frame/identity/prediction/controller view | One worker, bounded images, exact-frame enrollment, model/camera cleanup |
-| `web/static/` | Snapshot and clicks | Map and REST commands | Drawing only; no duplicate planner |
-| `identity/verifier.py` | Original RGB and current observed tracks | MATCH/MISMATCH/UNKNOWN and approved binding | Selected appearance gallery and reacquisition policy |
-| `recovery/identity_bridge.py` | Verifier, external controller, current frames/tracks | Supervisor evidence and accepted observation | Unknown availability handling and binding gate |
-| `recovery/motion_bridge.py` | Accepted centers, timebase, stationary declaration | Pixel-frame prediction metadata | Observation-only history and motion resets |
-| `tracker/motion.py` | Uninterrupted recent center history | Nullable image center/velocity/search radius | Short-horizon stationary-camera extrapolation |
-| `recovery/video.py` | Webcam/recording, scene, real models, operator input | Native overlay and logged controller guidance | Acquisition, orchestration, cleanup |
-| `recovery/episode.py` | System events and capture context | Shared episode JSONL | Event ordering and correlation; no outcome annotations |
+Default planning samples 16 target-facing viewpoints on a 1 m ring. It rejects
+occupied/outside, occluded, unreachable, and over-budget candidates, then chooses
+the shortest feasible grid route. Four-neighbour A* checks full segments,
+connects exact endpoints, and compresses collinear waypoints. This is shortest
+within sampled candidates/grid, not a continuous-space optimum.
 
-The bridge imports the existing TargetMemory but does not change the detector or tracker. It requires identity_approved in addition to a currently observed matching track. STALE/ERROR detector status and unavailable tracker output advance the watchdog rather than asserting absence. An OK empty observation is missing evidence.
-
-## Coordinate and geometry contract
-
-All world distances are metres. x increases right; y increases upward. Desired yaw is counterclockwise radians from +x, pointing toward the stationary target. Yaw is not a measured camera orientation. The canvas inverts y only for display.
-
-The scene is a complete supplied 2D workspace, with opaque rectangular footprints and an observer clearance margin. Visibility assumes target/observer heights make these footprints relevant and that the observer aims toward the target. Path checks use inflated footprints and boundary clearance; sightline checks use raw footprints. Unknown real-world regions must be mapped conservatively before being called free. The source does not estimate unknown space from RGB.
-
-Default ring: 16 viewpoints, radius 1 m. Reject a candidate if it is occupied/outside, occluded, unreachable, or over the path-length budget. Choose the shortest remaining route, with deterministic tie order. This is shortest within the sampled candidates and grid graph, not a continuous-space optimality claim. The grid uses exact start/goal connectors and checks complete segments; endpoint clearance alone is insufficient. Scene limits cap workload to about 10,000 vertices and 30 obstacles.
-
-## Lifecycle
+## Recovery lifecycle
 
 ```mermaid
 stateDiagram-v2
     [*] --> IDLE
-    IDLE --> VERIFY: Explicit target selection
-    VERIFY --> TRACK: Three approved observations
-    TRACK --> COAST: Missing or rejected target evidence
-    COAST --> VERIFY: Approved observation returns
-    COAST --> PLAN: Loss age reaches 0.5 seconds
-    PLAN --> MOVE: Feasible route before deadline
-    PLAN --> LOST: No route or expired result
-    MOVE --> VERIFY: Approved candidate appears
-    VERIFY --> MOVE: Interrupted confirmation from MOVE
-    MOVE --> PLAN: Supplied pose invalidates route
-    LOST --> VERIFY: Explicit new selection
+    IDLE --> VERIFY: Select
+    VERIFY --> TRACK: Confirmation streak
+    TRACK --> COAST: Target unconfirmed or silence
+    COAST --> VERIFY: Confirmation returns
+    COAST --> PLAN: Coast expires
+    PLAN --> MOVE: Feasible plan before deadline
+    PLAN --> LOST: No route or timeout
+    MOVE --> VERIFY: Confirmation returns
+    VERIFY --> MOVE: Interrupted recovery verification
+    MOVE --> PLAN: Supplied pose requires replanning
+    LOST --> VERIFY: New selection
     LOST --> IDLE: Reset
 ```
 
-Interrupted VERIFY restores its saved prior state; that can also be COAST or PLAN. Initial VERIFY stays unconfirmed on missing evidence. The initial selection starts a 30 s acquisition deadline. First missing evidence after TRACK starts a separate 30 s recovery deadline. Planning/replanning/verification never extend that deadline. tick() expires silence at last observation +1 s, even if called late; it does not invent visible observations. Deadline wins over positive evidence or a late successful plan. Only MOVE permits movement guidance; only a matching version/index permits an acknowledgment. Arriving at the destination never proves recovery.
+The diagram shows the main transitions. Interrupted VERIFY restores its saved
+state (COAST, PLAN, or MOVE); initial VERIFY remains unconfirmed until timeout.
+Any active acquisition/recovery can reach LOST when its deadline expires.
 
-The recovered Engine was retired from this integration: it depended on obsolete public fields and methods. RecoveryController uses select_target(), observe(), tick(), planned(), and the added can_replan/request_replan public interface. It does not mutate supervisor counters or the loss clock.
+Defaults: three confirmations, 0.5 s coast, 1 s observation silence, 30 s
+acquisition/recovery deadline. Recovery timing begins at first loss; replanning
+and verification do not extend it. Planning results are checked at completion.
+Only MOVE permits guidance. Arrival acknowledgment never establishes identity.
 
-## Runtime and modes
+## Modes and decisions
 
-**Simulation:** explicit selection, then a 10 Hz map-sightline oracle supplies observations. No detector is running. This is for reproducible controller/planner/map tests.
+Simulation supplies observations from map line of sight. External mode consumes
+identity evidence; the live browser owns this evidence and blocks manual
+observation injection while engaged. The legacy approval adapter remains
+available outside live mode.
 
-**External:** upstream verifier/operator sends approved or missing selected-target evidence. The service clock only handles silence/deadlines. A Python TrackerRecoveryBridge supports in-process integration; the native webcam example uses the same REST evidence boundary so the Docker service never needs the Mac camera device.
+Epochs/run IDs reject old-session commands; plan IDs/indices reject repeated
+arrival acknowledgments. Stop/error/EOF disable movement even if a previous
+controller state remains visible. One local operator and one Uvicorn worker
+share in-memory state.
 
-The legacy `examples/run_recovery_tracking_webcam.py` is an operator-assisted
-demo: v opens a short approval window for the selected track. Continued TRACK
-uses same-ID association as a proxy. After loss, explicit operator approval is
-required again. It is not an independent appearance verifier, and a new track
-ID cannot be rebound as the same target automatically. Clicking a new ID starts
-a new episode. The newer `peekabot.recovery.video` runtime uses OSNet and approved
-rebinding instead; it does not connect to this REST session.
+Core geometry/planning/supervisor use the standard library. NumPy/PyYAML support
+perception contracts; YOLO/torch/torchreid/OpenCV provide inference; FastAPI,
+Pydantic, and Uvicorn serve the API; vanilla JavaScript renders video and map.
 
-One local operator and one Uvicorn worker share in-memory state. REST writes and background ticks hold one lock. CPU planning runs outside the async event loop but stays serialized. GET state is read-only. Reset and selection rotate an epoch; old writes return 409. Route IDs and expected waypoint indexes reject duplicated/obsolete acknowledgments. The browser serializes commands and discards reads that raced its local writes. Multiuser deployment would require a different session model.
-
-## API and dependencies
-
-Core geometry/planning/supervisor use the Python standard library. The repository retains NumPy/PyYAML for detector contracts. FastAPI/Pydantic supply typed REST boundaries, Uvicorn serves ASGI, and vanilla canvas/fetch displays the map. The optional YOLO/OpenCV native client keeps the repository's existing model dependencies. No Astra or paid API is called.
-
-See [API.md](API.md) for every public interface and [API_REFERENCE.md](API_REFERENCE.md) for generated signatures including internal helpers. See [VALIDATION.md](VALIDATION.md) for what actually ran and what remains unverified.
+[API](API.md) lists inputs/outputs and errors. [Validation](VALIDATION.md) records
+check scope. [Debugging](DEBUGGING.md) explains failures at these boundaries.
