@@ -862,7 +862,7 @@ Advance simulation/watchdog without mutating GET semantics.
 ### `create_app.lifespan`
 
 ```python
-def create_app.lifespan(app)
+async def create_app.lifespan(app)
 ```
 
 Own and cleanly cancel the independent 10 Hz service clock.
@@ -870,7 +870,7 @@ Own and cleanly cancel the independent 10 Hz service clock.
 ### `create_app.lifespan.periodic`
 
 ```python
-def create_app.lifespan.periodic()
+async def create_app.lifespan.periodic()
 ```
 
 Run CPU planning in a worker thread and serialize with writes.
@@ -1239,15 +1239,11 @@ Embedding backend contract and deterministic test implementation.
 
 ### `IdentityBackend`
 
-See enclosing class contract.
-
 ### `IdentityBackend.model_id`
 
 ```python
 def IdentityBackend.model_id(self) -> str
 ```
-
-See enclosing class contract.
 
 ### `IdentityBackend.resolved_device`
 
@@ -1255,15 +1251,11 @@ See enclosing class contract.
 def IdentityBackend.resolved_device(self) -> str
 ```
 
-See enclosing class contract.
-
 ### `IdentityBackend.embedding_dimension`
 
 ```python
 def IdentityBackend.embedding_dimension(self) -> int
 ```
-
-See enclosing class contract.
 
 ### `IdentityBackend.warmup`
 
@@ -1271,23 +1263,17 @@ See enclosing class contract.
 def IdentityBackend.warmup(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `IdentityBackend.embed`
 
 ```python
 def IdentityBackend.embed(self, rgb_crops: Sequence[np.ndarray]) -> np.ndarray
 ```
 
-See enclosing class contract.
-
 ### `IdentityBackend.close`
 
 ```python
 def IdentityBackend.close(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `FakeIdentityBackend`
 
@@ -1299,15 +1285,11 @@ Create predictable embeddings without loading a ReID model.
 def FakeIdentityBackend.__init__(self, embedding_function: EmbeddingFunction | None=None, embedding_dimension: int=3, model_id: str='fake-mean-rgb') -> None
 ```
 
-See enclosing class contract.
-
 ### `FakeIdentityBackend.model_id`
 
 ```python
 def FakeIdentityBackend.model_id(self) -> str
 ```
-
-See enclosing class contract.
 
 ### `FakeIdentityBackend.resolved_device`
 
@@ -1315,15 +1297,11 @@ See enclosing class contract.
 def FakeIdentityBackend.resolved_device(self) -> str
 ```
 
-See enclosing class contract.
-
 ### `FakeIdentityBackend.embedding_dimension`
 
 ```python
 def FakeIdentityBackend.embedding_dimension(self) -> int
 ```
-
-See enclosing class contract.
 
 ### `FakeIdentityBackend.warmup`
 
@@ -1331,15 +1309,11 @@ See enclosing class contract.
 def FakeIdentityBackend.warmup(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `FakeIdentityBackend.embed`
 
 ```python
 def FakeIdentityBackend.embed(self, rgb_crops: Sequence[np.ndarray]) -> np.ndarray
 ```
-
-See enclosing class contract.
 
 ### `FakeIdentityBackend.close`
 
@@ -1347,15 +1321,11 @@ See enclosing class contract.
 def FakeIdentityBackend.close(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `FakeIdentityBackend._ensure_open`
 
 ```python
 def FakeIdentityBackend._ensure_open(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `_mean_rgb_embedding`
 
@@ -1379,8 +1349,6 @@ device: str = 'auto'
 batch_size: int = 8
 ```
 
-See enclosing class contract.
-
 ### `CropSettings`
 
 ```python
@@ -1393,8 +1361,6 @@ minimum_detector_score: float = 0.25
 maximum_border_clip_fraction: float = 0.35
 ```
 
-See enclosing class contract.
-
 ### `MatchingSettings`
 
 ```python
@@ -1404,8 +1370,6 @@ ambiguity_margin: float = 0.05
 reacquisition_confirmations: int = 3
 bound_track_confirmations: int = 1
 ```
-
-See enclosing class contract.
 
 ### `GallerySettings`
 
@@ -1417,8 +1381,6 @@ update_minimum_margin: float = 0.1
 minimum_update_interval_frames: int = 5
 ```
 
-See enclosing class contract.
-
 ### `RuntimeSettings`
 
 ```python
@@ -1426,8 +1388,6 @@ stale_after_s_from_capture: float = 0.3
 warmup_batches: int = 1
 fail_fast_on_invalid_config: bool = True
 ```
-
-See enclosing class contract.
 
 ### `IdentityConfig`
 
@@ -1440,15 +1400,11 @@ gallery: GallerySettings = GallerySettings()
 runtime: RuntimeSettings = RuntimeSettings()
 ```
 
-See enclosing class contract.
-
 ### `IdentityConfig.__post_init__`
 
 ```python
 def IdentityConfig.__post_init__(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `IdentityConfig.from_mapping`
 
@@ -1456,15 +1412,11 @@ See enclosing class contract.
 def IdentityConfig.from_mapping(cls, value: Mapping[str, Any]) -> 'IdentityConfig'
 ```
 
-See enclosing class contract.
-
 ### `IdentityConfig.from_yaml`
 
 ```python
 def IdentityConfig.from_yaml(cls, path: str | Path) -> 'IdentityConfig'
 ```
-
-See enclosing class contract.
 
 ### `IdentityConfig.config_id`
 
@@ -1472,15 +1424,11 @@ See enclosing class contract.
 def IdentityConfig.config_id(self, resolved_device: str) -> str
 ```
 
-See enclosing class contract.
-
 ### `_section`
 
 ```python
 def _section(root: Mapping[str, Any], name: str, target: type[Any]) -> Mapping[str, Any]
 ```
-
-See enclosing class contract.
 
 ### `_reject_unknown`
 
@@ -1488,15 +1436,11 @@ See enclosing class contract.
 def _reject_unknown(value: Mapping[str, Any], target: type[Any], name: str) -> None
 ```
 
-See enclosing class contract.
-
 ### `_require_positive_int`
 
 ```python
 def _require_positive_int(value: int, name: str) -> None
 ```
-
-See enclosing class contract.
 
 ### `_require_fraction`
 
@@ -1504,15 +1448,11 @@ See enclosing class contract.
 def _require_fraction(value: float, name: str) -> None
 ```
 
-See enclosing class contract.
-
 ### `_require_similarity`
 
 ```python
 def _require_similarity(value: float, name: str) -> None
 ```
-
-See enclosing class contract.
 
 ## peekabot/identity/crop.py
 
@@ -1526,8 +1466,6 @@ bbox_xyxy: tuple[int, int, int, int]
 border_clip_fraction: float
 quality: float
 ```
-
-See enclosing class contract.
 
 ### `extract_person_crop`
 
@@ -1543,11 +1481,7 @@ Public data contracts for selected-person identity verification.
 
 ### `VerificationStatus`
 
-See enclosing class contract.
-
 ### `UnknownReason`
-
-See enclosing class contract.
 
 ### `IdentityFrame`
 
@@ -1565,8 +1499,6 @@ Original RGB frame used to crop current person observations.
 ```python
 def IdentityFrame.__post_init__(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `TrackObservation`
 
@@ -1589,8 +1521,6 @@ Current-frame person evidence produced by the tracker.
 def TrackObservation.__post_init__(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `TrackObservation.from_mapping`
 
 ```python
@@ -1608,8 +1538,6 @@ similarity: float
 valid_gallery_comparisons: int
 crop_quality: float
 ```
-
-See enclosing class contract.
 
 ### `ReferenceEmbedding`
 
@@ -1631,8 +1559,6 @@ target_uid: str
 bound_track_id: int
 gallery_size: int
 ```
-
-See enclosing class contract.
 
 ### `IdentityFrameResult`
 
@@ -1663,15 +1589,11 @@ matching_ms: float
 total_ms: float
 ```
 
-See enclosing class contract.
-
 ### `IdentityFrameResult.__post_init__`
 
 ```python
 def IdentityFrameResult.__post_init__(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `IdentityFrameResult.target_confirmed`
 
@@ -1695,15 +1617,11 @@ Extract body-appearance features with a local OSNet checkpoint.
 def TorchreidOSNetBackend.__init__(self, model_path: str | Path, model_id: str='osnet_x0_25', device: str='auto', batch_size: int=8, extractor_factory: ExtractorFactory | None=None) -> None
 ```
 
-See enclosing class contract.
-
 ### `TorchreidOSNetBackend.model_id`
 
 ```python
 def TorchreidOSNetBackend.model_id(self) -> str
 ```
-
-See enclosing class contract.
 
 ### `TorchreidOSNetBackend.resolved_device`
 
@@ -1711,15 +1629,11 @@ See enclosing class contract.
 def TorchreidOSNetBackend.resolved_device(self) -> str
 ```
 
-See enclosing class contract.
-
 ### `TorchreidOSNetBackend.embedding_dimension`
 
 ```python
 def TorchreidOSNetBackend.embedding_dimension(self) -> int
 ```
-
-See enclosing class contract.
 
 ### `TorchreidOSNetBackend.checkpoint_sha256`
 
@@ -1727,15 +1641,11 @@ See enclosing class contract.
 def TorchreidOSNetBackend.checkpoint_sha256(self) -> str
 ```
 
-See enclosing class contract.
-
 ### `TorchreidOSNetBackend.warmup`
 
 ```python
 def TorchreidOSNetBackend.warmup(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `TorchreidOSNetBackend.embed`
 
@@ -1743,15 +1653,11 @@ See enclosing class contract.
 def TorchreidOSNetBackend.embed(self, rgb_crops: Sequence[np.ndarray]) -> np.ndarray
 ```
 
-See enclosing class contract.
-
 ### `TorchreidOSNetBackend.close`
 
 ```python
 def TorchreidOSNetBackend.close(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `TorchreidOSNetBackend._ensure_open`
 
@@ -1759,23 +1665,17 @@ See enclosing class contract.
 def TorchreidOSNetBackend._ensure_open(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `_resolve_device`
 
 ```python
 def _resolve_device(requested: str) -> str
 ```
 
-See enclosing class contract.
-
 ### `_sha256`
 
 ```python
 def _sha256(path: Path) -> str
 ```
-
-See enclosing class contract.
 
 ## peekabot/identity/serialization.py
 
@@ -1803,15 +1703,11 @@ Return the compact diagnostic event used by normal JSONL logs.
 def write_jsonl(handle: TextIO, result: IdentityFrameResult, *, include_candidate_scores: bool=False) -> None
 ```
 
-See enclosing class contract.
-
 ### `append_jsonl`
 
 ```python
 def append_jsonl(path: str | Path, result: IdentityFrameResult, *, include_candidate_scores: bool=False) -> None
 ```
-
-See enclosing class contract.
 
 ## peekabot/identity/similarity.py
 
@@ -1855,15 +1751,11 @@ Verify current person crops against one selected target gallery.
 def IdentityVerifier.__init__(self, config: IdentityConfig, backend: IdentityBackend, target_uid_factory: Callable[[], str] | None=None) -> None
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier.target_uid`
 
 ```python
 def IdentityVerifier.target_uid(self) -> str | None
 ```
-
-See enclosing class contract.
 
 ### `IdentityVerifier.bound_track_id`
 
@@ -1871,23 +1763,17 @@ See enclosing class contract.
 def IdentityVerifier.bound_track_id(self) -> int | None
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier.gallery_size`
 
 ```python
 def IdentityVerifier.gallery_size(self) -> int
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier.warmup`
 
 ```python
 def IdentityVerifier.warmup(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `IdentityVerifier.enroll`
 
@@ -1911,15 +1797,11 @@ Evaluate all current person observations against the target gallery.
 def IdentityVerifier.clear_target(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier.close`
 
 ```python
 def IdentityVerifier.close(self) -> None
 ```
-
-See enclosing class contract.
 
 ### `IdentityVerifier._update_binding`
 
@@ -1927,15 +1809,11 @@ See enclosing class contract.
 def IdentityVerifier._update_binding(self, candidate_track_id: int) -> bool
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier._maybe_update_gallery`
 
 ```python
 def IdentityVerifier._maybe_update_gallery(self, frame: IdentityFrame, observation: TrackObservation, crop: PersonCrop, embedding: np.ndarray, similarity: float, margin: float) -> None
 ```
-
-See enclosing class contract.
 
 ### `IdentityVerifier._unknown`
 
@@ -1943,15 +1821,11 @@ See enclosing class contract.
 def IdentityVerifier._unknown(self, frame: IdentityFrame, start_ns: int, reason: UnknownReason, **values: Any) -> IdentityFrameResult
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier._result`
 
 ```python
 def IdentityVerifier._result(self, frame: IdentityFrame, start_ns: int, *, status: VerificationStatus, candidate_track_id: int | None=None, best_similarity: float | None=None, second_best_similarity: float | None=None, candidate_scores: tuple[CandidateIdentityScore, ...]=(), rebind_approved: bool=False, unknown_reason: UnknownReason | None=None, error_code: str | None=None, error_message: str | None=None, embedding_ms: float=0.0, matching_ms: float=0.0) -> IdentityFrameResult
 ```
-
-See enclosing class contract.
 
 ### `IdentityVerifier._observation`
 
@@ -1959,15 +1833,11 @@ See enclosing class contract.
 def IdentityVerifier._observation(value: TrackInput) -> TrackObservation
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier._require_same_frame`
 
 ```python
 def IdentityVerifier._require_same_frame(frame: IdentityFrame, observation: TrackObservation) -> None
 ```
-
-See enclosing class contract.
 
 ### `IdentityVerifier._reset_pending`
 
@@ -1975,23 +1845,17 @@ See enclosing class contract.
 def IdentityVerifier._reset_pending(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `IdentityVerifier._ensure_open`
 
 ```python
 def IdentityVerifier._ensure_open(self) -> None
 ```
 
-See enclosing class contract.
-
 ### `_elapsed_ms`
 
 ```python
 def _elapsed_ms(start_ns: int, finish_ns: int) -> float
 ```
-
-See enclosing class contract.
 
 ## peekabot/tracker/__init__.py
 
@@ -2003,23 +1867,17 @@ See enclosing class contract.
 
 ### `PersonTracker`
 
-See enclosing class contract.
-
 ### `PersonTracker.__init__`
 
 ```python
 def PersonTracker.__init__(self)
 ```
 
-See enclosing class contract.
-
 ### `PersonTracker.update`
 
 ```python
 def PersonTracker.update(self, result)
 ```
-
-See enclosing class contract.
 
 ## peekabot/tracker/motion.py
 
@@ -2033,8 +1891,6 @@ velocity_px_s: tuple[float, float]
 seconds_missing: float
 search_radius_px: float
 ```
-
-See enclosing class contract.
 
 ### `predict_motion`
 
@@ -2050,15 +1906,11 @@ Predict from the latest uninterrupted observations (oldest first).
 
 ### `TargetMemory`
 
-See enclosing class contract.
-
 ### `TargetMemory.__init__`
 
 ```python
 def TargetMemory.__init__(self)
 ```
-
-See enclosing class contract.
 
 ### `TargetMemory.select`
 
@@ -2066,15 +1918,11 @@ See enclosing class contract.
 def TargetMemory.select(self, track, target_uid=None)
 ```
 
-See enclosing class contract.
-
 ### `TargetMemory.clear`
 
 ```python
 def TargetMemory.clear(self)
 ```
-
-See enclosing class contract.
 
 ### `TargetMemory.rebind`
 
@@ -2106,15 +1954,13 @@ Legacy tracker-only update retained for the existing webcam demo.
 def TargetMemory._remember(self, track)
 ```
 
-See enclosing class contract.
-
 ## examples/run_recovery_tracking_webcam.py
 
 Native Mac webcam client for the Docker/host REST recovery map.
 
 Run the map service first. Installs with .[yolo,video]; no webcam passthrough
 into Docker is needed. 'v' is explicit operator approval, not learned ReID.
-No physical webcam or real model execution was available in authoring QA.
+This legacy approval client has not been validated for physical recovery.
 
 ### `call`
 

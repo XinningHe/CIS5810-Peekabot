@@ -1,13 +1,13 @@
 # Peekabot baseline recording and metrics
 
-This toolkit launches your **existing native video pipeline**, saves the exact raw frames that it processes, helps you review independent ground truth, and maintains trial/group CSV reports. It does not change detection, identity verification, motion prediction or planning algorithms. It does add recording overhead, so use the same instrumentation for every comparison.
-
-Source interfaces inspected: `feature/identity-motion-recovery`, commit `8c0531c235be1f9b3c5f906ae384eea00b31c324`, on 14 November 2026. This is the native `peekabot.recovery.video.run(args, log)` entry point; it does not attach to an already running browser session. Stop the existing camera client before launching this recorder. Use an equivalent checkout containing that interface.
+Records the native pipeline's processed frames, overlays, and event log, then
+combines them with independent human labels to produce trial/group metrics.
+Recording adds overhead; use the same instrumentation for comparisons.
+Stop browser capture before launching this separate camera client.
 
 ## Quick start
 
-The toolkit is now included in the repository on **`feature/identity-motion-recovery`**.
-For a new checkout (the default `main` branch does not yet contain this integration):
+To check out the integration branch:
 
 ```sh
 git clone --branch feature/identity-motion-recovery https://github.com/XinningHe/CIS5810-Peekabot.git
@@ -18,7 +18,7 @@ cd CIS5810-Peekabot
 ```
 
 Use Python 3.11 with OpenCV, torch, torchreid, and the repository's detector/identity
-extras. Follow the [repository setup and model instructions](../README.md#run-it)
+extras. Follow the [repository setup and model instructions](../docs/recovery/IDENTITY_MOTION_STARTUP.md)
 to create `.venv-runtime` and download the OSNet checkpoint. Do not copy another
 person's virtual environment. Scoring, forecasts, and reports can also run
 with Python 3.10+ and **only the standard library**, directly from this script.
@@ -64,7 +64,7 @@ Then replace `TRIAL_FOLDER` below with the printed folder name:
   --root baseline_runs
 ```
 
-## Is this the best recording method?
+## Recording scope
 
 For this milestone, synchronized **raw processed frames + system events + independently reviewed labels** is the useful foundation. A screen recording alone cannot reliably separate system decisions from actual target presence or recover capture timing. You can additionally screen-record the map/browser to demonstrate UI behavior.
 
@@ -180,9 +180,7 @@ Run the included tests with:
 python3 -m unittest discover -s peekabot_metrics_toolkit/tests -v
 ```
 
-The delivered 18 tests were verified before integration. Version **1.0.1** now
-has **26 standard-library tests plus one optional native/codec integration test**.
-They cover replay clocks, current evidence versus stale TRACK, recovery/return
+Tests cover replay clocks, current evidence versus stale TRACK, recovery/return
 and false confirmations, censoring, incomplete/sampled/second-loss review,
 forecast validation, missing enrollment, blank logs, environment/settings fingerprints, import-path
 restoration, and recording cleanup. The codec integration runs the checked-in
@@ -201,17 +199,11 @@ tracking results are included or claimed. The reviewer currently shows system
 candidates as an aid, so it is **not blinded**; independent labels mean your
 manual judgement/drawn boxes, never copied from the system's decisions.
 
-## Repository integration notes
+## Experiment integrity
 
-- `baseline_runs/` and `baseline_reports/` are ignored by Git and Docker. Keep
-  alternative output roots out of source control too; raw footage is not code.
-- The algorithms in `peekabot/` are unchanged. This passive recorder calls the
-  native client, not the browser worker, and requires no server to be running.
-- Runtime initialization/cleanup failures remain failed trials. Generated
-  recordings and human labels must not be silently treated as successful runs.
-- A trial without exactly one target enrollment is unscored, not a valid failed
-  recovery baseline.
-- A second annotated disappearance after reappearance requires a new trial or
-  an earlier evaluation end; it is rejected instead of biasing first-loss metrics.
-- Configuration and model hashes are provenance, not evidence of calibrated
-  thresholds, real identity correctness, hidden trajectories, or physical travel.
+A trial needs exactly one enrollment and one designed loss interval. Reselection,
+a second loss, or unfinished review must not become a valid recovery baseline.
+Preserve failed/interrupted runs and state exclusion rules before rerunning.
+Outputs under `baseline_runs/` and `baseline_reports/` are ignored; exclude any
+custom output roots too. Hashes establish provenance, not identity correctness
+or physical travel. See [validation scope](../docs/recovery/VALIDATION.md).
