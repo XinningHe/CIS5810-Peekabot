@@ -69,6 +69,12 @@ Optional configuration arguments:
 
 If camera index `0` is not the intended camera, try `--camera 1` or another available index.
 
+This standalone example reads device selection from the YAML files and has no
+`--device` flag. For CPU operation, make configuration copies with
+`detector.device: cpu` and `backend.device: cpu`, then pass those copies through
+`--detector-config` and `--identity-config`. The integrated browser dashboard
+provides a CPU selector directly and is the recommended starting point.
+
 ## 5. Controls and Display
 
 - **Left click inside a person box:** enroll that person as the target.

@@ -53,7 +53,8 @@ in torchvision NMS. The web/test-only environment cannot run real inference.
 
 Open http://localhost:8000. Start the real pipeline, click a person box, and
 declare the camera stationary only when it is fixed.
-[Browser controls and HTTP fields](BROWSER_UI_INTEGRATION.md) describe the session.
+[UI and trial walkthrough](USER_GUIDE.md) explains normal operation;
+[browser controls and HTTP fields](BROWSER_UI_INTEGRATION.md) describe the session.
 
 ## Native webcam
 

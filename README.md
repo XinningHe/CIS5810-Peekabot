@@ -22,12 +22,16 @@ If that setup is complete, run from the repository root:
 
 Open http://localhost:8000:
 
-1. Click **Start real pipeline**, then click a person box to enroll the target.
+1. Click **Start real pipeline**, wait for RUNNING, then click a person box.
+   Keep the target visible until VERIFY advances to TRACK.
 2. Keep the camera fixed and click **Camera stationary** to enable prediction.
 3. Occlude and reveal the target; inspect identity evidence and recovery state.
 4. Declare **Camera moving** before moving. Use measured scene geometry and
    acknowledge waypoints only after reaching them.
 5. Click **Stop camera** to release the source.
+
+The [UI and trial walkthrough](docs/recovery/USER_GUIDE.md) explains each display,
+physical guidance, playback, simulation, and recording.
 
 Use one acquisition client at a time. The Python server opens the camera, not
 the browser. The example map is illustrative; it is not a measurement of the room.
@@ -109,6 +113,7 @@ reported checks and physical evaluation are in [Validation](docs/recovery/VALIDA
 
 | Guide | Contents |
 | --- | --- |
+| [UI and trial walkthrough](docs/recovery/USER_GUIDE.md) | Step-by-step controls, displays, and complete trial workflows |
 | [Setup and native playback](docs/recovery/IDENTITY_MOTION_STARTUP.md) | Environment, weights, commands, and controls |
 | [Browser integration](docs/recovery/BROWSER_UI_INTEGRATION.md) | Session ownership, frame guards, HTTP contract |
 | [Python and REST APIs](docs/recovery/API.md) | Inputs, outputs, units, errors, and snapshots |

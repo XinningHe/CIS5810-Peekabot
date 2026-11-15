@@ -3,6 +3,7 @@
 The dashboard runs detection, tracking, appearance verification, pixel prediction,
 and supplied-map recovery in one server-owned session.
 [Setup](IDENTITY_MOTION_STARTUP.md) covers dependencies and weights.
+For step-by-step operation, use the [UI and trial walkthrough](USER_GUIDE.md).
 
 ## Start and operate
 

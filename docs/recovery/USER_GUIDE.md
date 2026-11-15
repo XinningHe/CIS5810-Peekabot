@@ -1,0 +1,106 @@
+# Using Peekabot
+
+This guide covers the integrated browser dashboard. Complete [setup and model
+downloads](IDENTITY_MOTION_STARTUP.md) first. Run one camera client and one
+Uvicorn worker at a time.
+
+## Start the dashboard
+
+From the repository root:
+
+```sh
+.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Open http://localhost:8000. The Python server opens its attached camera; the
+browser does not request webcam access. Leave CPU selected under **Real model
+settings** for the documented baseline. Stop another browser/native camera
+session before starting this one.
+
+## First stationary-camera trial
+
+1. Choose **Mac webcam** and its camera index, then **Start real pipeline**.
+   Wait for **RUNNING**, visible video, and person boxes. Startup errors appear
+   below the video; starting the server alone does not start inference.
+2. Click the intended person's current box. A reference crop should appear.
+   The supervisor enters VERIFY; keep the person visible until it reaches TRACK.
+   Three fresh confirmations are required by default.
+3. With the camera fixed, click **Camera stationary**. This enables motion
+   estimation after enough consecutive verified observations.
+4. Briefly occlude the person, then reveal them. Watch identity evidence,
+   the prediction gap, and the supervisor state. A prediction can expire after
+   1.5 seconds even while recovery continues.
+5. Confirm visually that the returning person is the original target. Do not
+   click them again to count reacquisition: clicking starts a new selection.
+6. Use **Download system JSONL** for metadata. **Stop camera** ends capture;
+   Ctrl+C in Terminal stops the server.
+
+For this first trial, leave the camera fixed. A displayed map route still uses
+the example's supplied world target, not the moving person's pixel prediction.
+
+## Read the display
+
+| Display | Meaning |
+| --- | --- |
+| Green person boxes | Current tracker observations |
+| Gold box | Approved tracker binding; color alone is not fresh identity confirmation |
+| Selected-person crop | Enrollment reference, not a new observation |
+| MATCH / MISMATCH / UNKNOWN | Current appearance evidence; inspect the reason and competing scores |
+| Pending rebinding | Appearance matches a new tracker ID, but motion history waits for approved binding |
+| Magenta center/circle | Short-term pixel estimate/search region, not a future path |
+| STALE FRAME | Video is old; cached prediction and clicking are disabled |
+| VERIFY | Hold movement while collecting confirmations |
+| COAST / PLAN / MOVE | Tolerate brief loss, compute a route, then permit guidance |
+| LOST | Deadline expired or no feasible route; reset/clear or explicitly select again |
+
+Similarity scores are not probabilities. System TRACK/MATCH is a decision;
+independent review establishes whether the person is correct.
+
+## Physical guidance with a measured scene
+
+Use a stationary world target and a measured obstacle footprint for this trial.
+The current system cannot convert a moving person's image prediction into a
+world destination.
+
+1. Stop capture. Open **Scene configuration**, enter measured workspace,
+   obstacle, target, and starting camera coordinates in metres, then click
+   **Apply and reset**. This discards the previous recovery selection.
+2. Start capture, enroll the target, and establish TRACK before occlusion.
+3. When guidance reaches MOVE, declare **Camera moving** before carrying it.
+   Follow the numbered blue route and face the indicated target direction.
+4. Acknowledge the next waypoint only after physically reaching it. Alternatively,
+   click the map to supply a measured current pose; this can invalidate/replan
+   the route. Neither action estimates localization.
+5. Once stopped, declare **Camera stationary** again to rebuild image-motion
+   history. Arrival acknowledgment also disables prediction until re-declared.
+6. Reappearance must be identity-confirmed before counting recovery. VERIFY
+   pauses movement. Stop/error/EOF disables guidance even if a route remains.
+
+Blue is the route, yellow the selected viewpoint, green dots feasible candidates,
+and the arrow is desired viewing direction. It is not measured camera heading.
+
+## Simulation and recorded playback
+
+- **Simulation:** stop capture, choose **Use / reset map simulation**, then
+  **Select target**. Wait for TRACK before **Move to occluded view**, and
+  acknowledge simulated waypoints. This shortcut resets the default map and
+  changes supplied pose; it does not physically move a camera or obstacle.
+- **Playback:** choose **Recorded video (server file)**, enter a server-side
+  path to a constant-frame-rate clip, and start. Enroll from a visible box.
+  This field is a file path, not a browser upload. Declare stationarity only
+  for fixed-camera footage. EOF stops the pipeline.
+
+Changing the source requires Stop/restart. **Clear selected person** resets
+identity/history/route while retaining supplied geometry and pose; a new Start
+creates a new episode log.
+
+## Record scored trials
+
+The browser's JSONL download contains metadata, not video. Stop browser capture
+and use the separate [native metrics recorder](../../peekabot_metrics_toolkit/README.md)
+to save clean/overlay video, review independent labels, and score a trial.
+Those frame-level labels differ from the simpler outcome-sidecar script.
+
+Use [Debugging](DEBUGGING.md) for failed enrollment, missing predictions, stale
+frames, or route errors. [Browser integration](BROWSER_UI_INTEGRATION.md) explains
+the implementation/API; [Validation](VALIDATION.md) lists what has been tested.
