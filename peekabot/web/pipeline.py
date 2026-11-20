@@ -662,6 +662,8 @@ class PipelineSession:
             self._guard_running(run_id, epoch)
             if not self.spatial.calibration:
                 raise ValueError("Calibrate first")
+            if not feet_visible:
+                self.spatial.history.clear()
             self.spatial.feet_visible = feet_visible
             self.spatial.assume_behind = assume_behind
             self.log.write(

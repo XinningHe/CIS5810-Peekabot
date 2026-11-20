@@ -218,6 +218,7 @@ class SpatialSession:
         self.obstacle = None
         self.history.clear()
         self.reason = "calibrated"
+        self.feet_visible = self.assume_behind = False
         return value.describe()
 
     def mark_obstacle(self, pixels, measurement_id):
@@ -278,10 +279,18 @@ class SpatialSession:
         result = self.view()
         if not self.calibration:
             return result
+        if not self.feet_visible:
+            self.history.clear()
+            result["proxy_reason"] = "feet_proxy_disabled"
+            return result
         if accepted is not None and self.feet_visible:
             x1, y1, x2, y2 = accepted["bbox_xyxy"]
             p = ((x1 + x2) / 2, y2)
-            if self.calibration.project(p) is not None:
+            if self.calibration.project(p) is None:
+                self.history.clear()
+                result["proxy_reason"] = "observed_foot_outside_calibrated_area"
+                return result
+            else:
                 if (
                     self.history
                     and self.history[-1]["track_id"] != accepted["track_id"]
@@ -334,10 +343,9 @@ class SpatialSession:
                         ),
                         self.calibration.world_hull,
                     )
+                    computable = bool(result["possible_region_m"] and shadow)
                     region = (
-                        clip(result["possible_region_m"], shadow)
-                        if result["possible_region_m"] and shadow
-                        else []
+                        clip(result["possible_region_m"], shadow) if computable else []
                     )
                     result["conditional_occlusion"] = dict(
                         region_m=region,
@@ -348,6 +356,9 @@ class SpatialSession:
                         if region
                         else None,
                         assumption="IF behind marked base segment AND within motion region; not established by disappearance",
-                        consistent=bool(region),
+                        consistent=bool(region) if computable else None,
+                        reason="computed_intersection"
+                        if computable
+                        else "region_outside_calibrated_area_or_degenerate_shadow",
                     )
         return result
