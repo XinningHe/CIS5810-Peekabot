@@ -71,6 +71,33 @@
           <p>Human outcome labels remain in a separate annotation file.</p>
         </div>
       </section>
+      <section class="panel spatial-panel">
+        <div class="panelhead"><div><small>ITERATION 3</small><h2>Calibrated floor view</h2></div><span id="spatial-status" class="badge">UNCALIBRATED</span></div>
+        <p id="spatial-summary">Metric estimates unavailable. Keep the camera fixed and calibrate measured floor points first.</p>
+        <canvas id="floor-view" width="640" height="360" hidden aria-label="Separate calibrated floor map in metres"></canvas>
+        <p id="obstacle-summary">No obstacle base marked.</p>
+        <p id="spatial-hypothesis">No hidden-person range claim.</p>
+        <details><summary>Calibrate and mark an obstacle</summary>
+          <ol>
+            <li>Declare the camera stationary. Collect at least four floor points spread across the visible floor.</li>
+            <li>Enter each point’s measured floor X/Y in metres and the camera’s ground X/Y in that same frame. Apply calibration.</li>
+            <li>Mark one obstacle floor-contact point or two endpoints of its visible base. Save with a unique measurement ID.</li>
+          </ol>
+          <div class="buttons"><button id="collect-floor" disabled>Collect floor points</button><button id="collect-base" disabled>Mark obstacle base</button><button id="cancel-spatial">Finish / cancel clicks</button></div>
+          <p id="spatial-click-help">Normal video clicks enroll a person. Point collection temporarily changes that action.</p>
+          <label>Measured correspondences: [image X, image Y, floor X metres, floor Y metres]
+            <textarea id="floor-points" rows="5" spellcheck="false" placeholder="Collected points appear here; replace null values with your measurements."></textarea></label>
+          <label>Camera ground position: [X metres, Y metres]<input id="floor-origin" placeholder="Enter measured coordinates in the same floor frame" /></label>
+          <button id="apply-floor" disabled>Apply measured calibration</button>
+          <label>Measurement ID<input id="measurement-id" placeholder="Unique ID, e.g. obstacle-trial-01" maxlength="64" /></label>
+          <p id="base-points">No base points collected.</p><button id="save-base" disabled>Save obstacle measurement</button>
+          <p id="calibration-fit">Fit residual is not independent measurement accuracy. Keep tape-measured obstacle truth in a separate label file.</p>
+        </details>
+        <label class="check"><input id="feet-proxy" type="checkbox" disabled /> Use bbox bottom as a floor-contact proxy (feet visible at last observation)</label>
+        <label class="check"><input id="behind-assumption" type="checkbox" disabled /> Assume the lost person is behind the marked base</label>
+        <p class="boundary-note">Purple: heuristic possible region, not a probability interval. Gold: conditional behind-base intersection. Disappearance does not prove where a person went. This floor view does not update the recovery planner.</p>
+        <p id="spatial-error" role="alert"></p>
+      </section>
       <section class="panel">
         <div class="panelhead">
           <h2>Recovery map · supplied positions</h2>
@@ -132,5 +159,6 @@
     </main>
     <script src="/assets/map.js"></script>
     <script src="/assets/pipeline.js"></script>
+    <script src="/assets/spatial.js"></script>
   </body>
 </html>

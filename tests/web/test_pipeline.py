@@ -559,12 +559,41 @@ def test_real_browser_pipeline(tmp_path):
                     "Selected person enrolled"
                     in page.locator("#target-summary").inner_text()
                 )
+                assert "unavailable" in page.locator("#spatial-summary").inner_text()
+                page.locator(".spatial-panel summary").click()
+                page.locator("#floor-points").fill(
+                    "[[0,0,0,0],[240,0,4,0],[240,160,4,4],[0,160,0,4]]"
+                )
+                page.locator("#floor-origin").fill("[2,0]")
+                page.locator("#apply-floor").click()
+                page.wait_for_function(
+                    "document.querySelector('#spatial-status').textContent === 'CALIBRATED FLOOR'"
+                )
+                page.locator("#collect-base").click()
+                video.click(position={"x": size["width"] / 2, "y": size["height"] / 4})
+                page.locator("#measurement-id").fill("synthetic-held-out")
+                page.locator("#save-base").click()
+                page.wait_for_function(
+                    "document.querySelector('#obstacle-summary').textContent.includes('synthetic-held-out')"
+                )
+                # Browser pointer coordinates are quantized to CSS pixels.
+                value = session.spatial.obstacle["horizontal_range_m"]
+                assert value == pytest.approx(1, abs=0.02)
+                assert (
+                    f"{value:.3f} m" in page.locator("#obstacle-summary").inner_text()
+                )
+                assert (
+                    "No hidden-person range claim"
+                    in page.locator("#spatial-hypothesis").inner_text()
+                )
                 Path("validation").mkdir(exist_ok=True)
                 page.screenshot(path="validation/browser-pipeline.png", full_page=True)
                 page.locator("#camera-moving").click()
                 page.wait_for_function(
                     "document.querySelector('#stationary-summary').textContent.includes('disabled')"
                 )
+                assert "unavailable" in page.locator("#spatial-summary").inner_text()
+                assert page.locator("#floor-view").is_hidden()
                 page.locator("#pipeline-clear").click()
                 page.wait_for_function(
                     "document.querySelector('#state').textContent === 'IDLE'"

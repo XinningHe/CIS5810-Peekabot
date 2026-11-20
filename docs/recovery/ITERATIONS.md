@@ -33,7 +33,8 @@ people, not obstacles. This is manual scene measurement, not autonomous scene re
 | Gate | Change | Integration check |
 | --- | --- | --- |
 | 3.1 | Validated planar calibration and source-scoped spatial observations, connected to the live session/API | Synthetic known geometry and guarded HTTP pipeline |
-| 3.2 | Calibration/base-point UI, separate floor view, expiring heuristic uncertainty, independent distance scoring | Browser interaction, no-calibration tests, old metrics compatibility |
+| 3.2 | Calibration/base-point UI, separate floor view, expiring heuristic uncertainty | Browser interaction and no-calibration tests |
+| 3.3 | Independent held-out distance scoring | Separate labels, CLI tests and old metrics compatibility |
 
 No metric estimate before valid calibration. Four or more measured floor
 correspondences and the camera's ground position in that coordinate frame are
@@ -117,3 +118,29 @@ measured hull. Camera movement/source/size changes invalidate it. A marked base
 has horizontal range, not 3D camera range. Optional bbox-bottom regions and
 behind-base intersections are expiring assumptions, never identity evidence.
 No real calibration or held-out physical range accuracy has been established.
+
+## Run iteration 3
+
+Start the browser with the same command above. Declare **Camera stationary**,
+then open **Calibrate and mark an obstacle**. Collect at least four floor points
+in the video, spread across the floor. Each click adds `[image_x, image_y, null,
+null]`; replace the nulls with measured floor X/Y metres. Enter the camera's
+ground X/Y in the same frame and apply calibration. No example measurements
+are supplied and no metric output is shown until this succeeds.
+
+Choose **Mark obstacle base**, click one floor-contact point or two visible base
+endpoints, enter a unique measurement ID and save. The separate floor view
+shows horizontal range and optional base width. It does not measure height or
+3D camera distance. Keep the tape-measured answer outside the runtime.
+
+The optional feet proxy uses the last visible bounding-box bottom, not a person's
+image center. It is approximate. Enabling the behind-base assumption allows an
+expiring intersection of that heuristic motion region and the marked-base
+shadow. A lower bound is explicitly conditional, never proof of occupancy.
+Turn assumptions off if they do not apply. Camera movement/restart invalidates
+calibration; collect new measurements after repositioning.
+
+3.2 integrated: JavaScript guards passed; actual Chromium completed calibration,
+held-out base marking, range display and movement invalidation with a synthetic
+source. Geometry/API/docs gate: 20 passed, one opt-in browser test skipped.
+These are wiring checks, not physical range or real identity accuracy results.

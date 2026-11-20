@@ -55,6 +55,7 @@ function drawPipelineFrame(image, frame, epoch) {
   }
   displayedPipelineFrame = { ...frame, epoch };
   displayedPipelineImage = image;
+  if (typeof drawSpatialImage === "function") drawSpatialImage(ctx, frame);
   canvas.hidden = false;
   element("video-empty").hidden = true;
 }
@@ -62,6 +63,7 @@ function drawPipelineFrame(image, frame, epoch) {
 /** Metadata is shown even while a slow/expired JPEG is being retried. */
 function renderPipeline(data) {
   const p = data.pipeline;
+  if (typeof renderSpatial === "function") renderSpatial(data);
   const running = p?.status === "running";
   const occupied = p && ["starting", "running", "stopping"].includes(p.status);
   const sourceLabel = p?.model_metadata?.test_fixture ? "SYNTHETIC TEST FIXTURE" : "REAL PIPELINE";
@@ -175,6 +177,7 @@ element("video").onclick = event => {
   const shown = displayedPipelineFrame;
   if (!shown || shown.frame_stale || shown.run_id !== current.pipeline?.run_id || shown.epoch !== current.epoch) return;
   const canvas = element("video"), rect = canvas.getBoundingClientRect();
+  if (typeof handleSpatialClick === "function" && handleSpatialClick(event, shown, canvas, rect)) return;
   const x = (event.clientX - rect.left) * canvas.width / rect.width;
   const y = (event.clientY - rect.top) * canvas.height / rect.height;
   const candidates = shown.tracks.filter(t => t.bbox_xyxy[0] <= x && x < t.bbox_xyxy[2] &&

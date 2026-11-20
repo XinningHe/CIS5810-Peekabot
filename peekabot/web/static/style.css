@@ -38,6 +38,11 @@ main {
 [hidden] { display: none !important; }
 .live-panel { grid-column: 1; }
 .evidence-panel { grid-column: 2; }
+.spatial-panel { grid-column: 1/-1; }
+.check { display: flex; gap: 10px; align-items: center; margin: 14px 0; }
+.check input { width: auto; margin: 0; }
+#floor-view { max-height: 420px; object-fit: contain; }
+#spatial-error { color: #ffae9d; }
 .source-controls { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 label { display: block; color: #bed0e2; font-size: 13px; }
 input, select { display: block; max-width: 100%; width: 100%; margin: 6px 0 12px;
