@@ -53,11 +53,16 @@ class MotionObservationBridge:
         # Only measured, identity-accepted centers enter the fit. Extrapolating
         # a prediction back into history would falsely reinforce its velocity.
         if self.stationary and accepted is not None:
+            if self.history and self.history[-1].get("track_id") != accepted.get(
+                "track_id"
+            ):
+                self.history.clear()  # Do not fit a discontinuous rebind jump.
             self.history.append(
                 dict(
                     frame_id=frame.frame_id,
                     t_capture_ns=stamp,
                     center=accepted["center"],
+                    track_id=accepted.get("track_id"),
                 )
             )
         prediction = (

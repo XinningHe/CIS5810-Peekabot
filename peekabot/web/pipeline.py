@@ -37,6 +37,7 @@ class PipelineConfig:
     identity_config: str = "configs/identity_baseline.yaml"
     device: str = "cpu"
     stationary: bool = False
+    motion_policy: str = "gap_tolerant"
 
 
 class RealPipelineRuntime:
@@ -271,7 +272,9 @@ class PipelineSession:
                     self.controller, runtime.verifier, self.log
                 )
                 self.motion = MotionObservationBridge(
-                    self.log, stationary=self.config.stationary
+                    self.log,
+                    stationary=self.config.stationary,
+                    policy=self.config.motion_policy,
                 )
                 self.log.write("models_ready", **runtime.metadata)
                 self._publish(status="running", model_metadata=runtime.metadata)
@@ -513,7 +516,9 @@ class PipelineSession:
                 self.controller, self.runtime.verifier, self.log
             )
             self.motion = MotionObservationBridge(
-                self.log, stationary=self.motion.stationary
+                self.log,
+                stationary=self.motion.stationary,
+                policy=self.config.motion_policy,
             )
             self.epoch = str(uuid4())
             self._reference = None

@@ -33,6 +33,9 @@ evidence, pixel predictions, recovery state, supplied map, and one episode log.
 | [Browser session](peekabot/web/pipeline.py) | Own one capture worker, actual models, verifier/controller, frame-token cache, and shared log | `PipelineSession` |
 | [Browser service](peekabot/web/app.py) | Serve the live dashboard, guarded pipeline controls/JPEGs, and separate map simulation | `peekabot.web.app:app` |
 
+For iteration objectives, module gates, branch choices and comparison commands,
+see [Iterations 2 and 3](docs/recovery/ITERATIONS.md).
+
 ## Run it
 
 ### 1. Integrated browser pipeline — use this to test the real system

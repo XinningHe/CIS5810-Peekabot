@@ -259,6 +259,12 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(len(pairs), 5)
         self.assertEqual(float(pairs[0]["cv_error_px"]), 5)
         self.assertEqual(float(pairs[0]["hold_last_error_px"]), 10)
+        self.assertEqual(float(pairs[0]["fde_px"]), 5)
+        self.assertEqual(float(pairs[0]["ade_px"]), 5)
+        with (self.folder / "forecast_summary.csv").open() as stream:
+            summary = list(csv.DictReader(stream))[0]
+        self.assertEqual(int(summary["candidate_anchor_count"]), 5)
+        self.assertEqual(float(summary["eligible_pair_fraction"]), 1.0)
 
     def test_false_visibility_before_declared_return_rejected(self):
         labels = self.fixture()

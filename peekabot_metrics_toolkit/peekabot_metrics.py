@@ -138,6 +138,7 @@ def recording_fingerprint(meta, args, diff):
             "device": args.device,
             "headless": args.headless,
             "stationary_camera": args.stationary_camera,
+            "motion_policy": getattr(args, "motion_policy", "gap_tolerant"),
             "source_kind": "video" if args.video else "webcam",
             "camera_index": args.camera if not args.video else None,
         },
@@ -340,6 +341,7 @@ def _record(args):
         identity_config=args.identity_config,
         device=args.device,
         stationary_camera=args.stationary_camera,
+        motion_policy=getattr(args, "motion_policy", "gap_tolerant"),
         headless=args.headless,
         output_video=str(folder / "overlay.avi"),
         max_frames=args.max_frames,
@@ -1097,14 +1099,9 @@ def forecast(args):
     selected = validate_labels(rows, labels, "continuous", enrollments)
     times = [r["t_ns"] for r in selected]
     results = []
+    candidate_counts = {h: 0 for h in args.horizons}
     for i, anchor in enumerate(selected):
         p = anchor["prediction"].get("value")
-        if (
-            not p
-            or not anchor["prediction"].get("stationary")
-            or p["seconds_missing"] > 1e-6
-        ):
-            continue
         if (
             labels["frames"].get(str(anchor["frame_id"]), {}).get("visibility")
             != "visible"
@@ -1131,6 +1128,9 @@ def forecast(args):
             box = labels["frames"].get(str(target["frame_id"]), {}).get("bbox")
             if not box:
                 continue
+            candidate_counts[horizon] += 1
+            if not p or p["seconds_missing"] > 1e-6:
+                continue
             gx, gy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
             # The anchor's velocity and centre are the only runtime inputs.
             x = p["center"][0] + p["velocity_px_s"][0] * actual_h
@@ -1138,6 +1138,34 @@ def forecast(args):
             baseline = math.hypot(p["center"][0] - gx, p["center"][1] - gy)
             error = math.hypot(x - gx, y - gy)
             diagonal = math.hypot(box[2] - box[0], box[3] - box[1])
+            # ADE uses only independently boxed future frames; both methods
+            # share exactly the same points. FDE remains the horizon endpoint.
+            cv_errors, hold_errors = [], []
+            for intermediate in selected[i + 1 : k + 1]:
+                ibox = (
+                    labels["frames"].get(str(intermediate["frame_id"]), {}).get("bbox")
+                )
+                if ibox:
+                    dt = (intermediate["t_ns"] - anchor["t_ns"]) / 1e9
+                    target_center = ((ibox[0] + ibox[2]) / 2, (ibox[1] + ibox[3]) / 2)
+                    cv_errors.append(
+                        math.hypot(
+                            *[
+                                p["center"][axis]
+                                + p["velocity_px_s"][axis] * dt
+                                - target_center[axis]
+                                for axis in (0, 1)
+                            ]
+                        )
+                    )
+                    hold_errors.append(
+                        math.hypot(
+                            *[
+                                p["center"][axis] - target_center[axis]
+                                for axis in (0, 1)
+                            ]
+                        )
+                    )
             results.append(
                 {
                     "anchor_frame": anchor["frame_id"],
@@ -1145,6 +1173,11 @@ def forecast(args):
                     "requested_horizon_s": horizon,
                     "actual_horizon_s": actual_h,
                     "cv_error_px": error,
+                    "fde_px": error,
+                    "hold_fde_px": baseline,
+                    "ade_px": statistics.mean(cv_errors),
+                    "hold_ade_px": statistics.mean(hold_errors),
+                    "ade_labeled_points": len(cv_errors),
                     "hold_last_error_px": baseline,
                     "cv_error_over_gt_box_diagonal": error / diagonal,
                     "cv_better_than_hold": error < baseline,
@@ -1158,6 +1191,22 @@ def forecast(args):
             {
                 "horizon_s": h,
                 "pairs": len(values),
+                "candidate_anchor_count": candidate_counts[h],
+                "eligible_pair_fraction": len(values) / candidate_counts[h]
+                if candidate_counts[h]
+                else None,
+                "ade_px": statistics.mean(r["ade_px"] for r in values)
+                if values
+                else None,
+                "fde_px": statistics.mean(r["fde_px"] for r in values)
+                if values
+                else None,
+                "hold_ade_px": statistics.mean(r["hold_ade_px"] for r in values)
+                if values
+                else None,
+                "hold_fde_px": statistics.mean(r["hold_fde_px"] for r in values)
+                if values
+                else None,
                 "mean_cv_error_px": statistics.mean(r["cv_error_px"] for r in values)
                 if values
                 else None,
@@ -1294,6 +1343,9 @@ def main():
     p.add_argument("--detector-config", default="configs/detector_baseline.yaml")
     p.add_argument("--identity-config", default="configs/identity_baseline.yaml")
     p.add_argument("--device", choices=("cpu", "auto", "mps"), default="cpu")
+    p.add_argument(
+        "--motion-policy", choices=("baseline", "gap_tolerant"), default="gap_tolerant"
+    )
     p.add_argument("--stationary-camera", action="store_true")
     p.add_argument("--headless", action="store_true")
     p.add_argument("--max-frames", type=int, default=0)

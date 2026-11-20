@@ -61,3 +61,33 @@ label file; the old image metrics cannot establish metric scene accuracy.
 2.1 integrated: 21 tests passed, 1 opt-in browser test skipped. The real native
 recorder/codec integration, browser session and motion bridge exercised the
 additive contract. Gap-tolerant fit is experimental; baseline remains selectable.
+
+2.2 adds actual `--motion-policy` selection (the older `--policy` is only a
+report label), observed trails, expiring forecasts and matched-point ADE/FDE.
+The longer fit may lag reversals; improvement must be measured, not assumed.
+
+## Run iteration 2
+
+Start the same browser server under `.venv-runtime`; restart it after changing
+branches. In Real model settings choose the short-gap or baseline fit. Green
+segments are observed samples; blue forecasts are constant velocity at +0.25,
++0.5 and +1 seconds where the total 1.5-second horizon permits them. The magenta
+circle is a heuristic search area, not a calibrated probability interval.
+
+The native CLI and metrics recorder accept `--motion-policy baseline` or
+`--motion-policy gap_tolerant`. The recorder's `--policy` is only a report label.
+For matched source replay use the same video, enrollment frame/ID and reviewed
+interval, e.g. append `--motion-policy gap_tolerant --policy iteration2` to the
+existing record command. For the untouched old metrics script use the branch
+default and `--policy iteration2`; that script cannot select an algorithm.
+
+The existing forecast command still writes old columns and adds ADE/FDE and
+hold-last ADE/FDE on the same labeled future points. Coverage counts independent
+eligible future endpoints, including anchors without a prediction. Compare
+policies by joining `anchor_frame`, `target_frame` and requested horizon in
+`forecast_pairs.csv`, not by comparing means on different sets of anchors.
+
+2.2 integrated: full suite 191 passed (1 browser opt-in skipped); real Chromium
+passed separately. The untouched metrics script from `0efafd1` also completed
+record/review/score/forecast with the current native loop and real codecs using
+explicit synthetic perception. No physical accuracy improvement is claimed.
