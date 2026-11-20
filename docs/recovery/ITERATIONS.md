@@ -110,3 +110,10 @@ obstacle base, then compare its estimated horizontal floor range with a
 separate 1 m tape label. Do not enter the held-out 1 m answer into calibration.
 A behind-obstacle zone is only a conditional wedge beyond marked endpoints;
 absence alone does not establish occupancy or a lower bound on a person's range.
+
+3.1 integrated: 18 geometry/API/documentation tests passed, one browser opt-in
+skipped. Calibration is normalized projective floor mapping, restricted to its
+measured hull. Camera movement/source/size changes invalidate it. A marked base
+has horizontal range, not 3D camera range. Optional bbox-bottom regions and
+behind-base intersections are expiring assumptions, never identity evidence.
+No real calibration or held-out physical range accuracy has been established.

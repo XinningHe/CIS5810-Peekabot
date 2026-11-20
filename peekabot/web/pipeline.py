@@ -22,6 +22,7 @@ from peekabot.recovery.controller import RecoveryController
 from peekabot.recovery.episode import EpisodeLog, json_value
 from peekabot.recovery.identity_bridge import IdentityRecoveryBridge
 from peekabot.recovery.motion_bridge import MotionObservationBridge
+from peekabot.recovery.floor import SpatialSession
 
 
 @dataclass(frozen=True)
@@ -175,6 +176,7 @@ class PipelineSession:
                 self._stop = Event()
                 self._frames.clear()
                 self._reference = None
+                self.spatial = SpatialSession()
                 self._media_time = 0.0
                 self._last_published = None
                 self.log = next_log
@@ -206,6 +208,8 @@ class PipelineSession:
                     motion_policy=config.motion_policy,
                     stationary=config.stationary,
                     episode_file=self.log.path.name,
+                    episode_id=self.log.episode_id,
+                    spatial=self.spatial.view(),
                 )
                 self.log.write(
                     "configuration",
@@ -250,6 +254,12 @@ class PipelineSession:
         info["frame_stale"] = bool(
             info.get("frame_token") and info.get("frame_age_s", 0) > 1.0
         )
+        if (info.get("frame_stale") or info.get("status") != "running") and info.get(
+            "spatial"
+        ):
+            info["spatial"].update(
+                person_proxy_m=None, possible_region_m=None, conditional_occlusion=None
+            )
         if info.get("status") != "running":
             view.update(
                 movement_allowed=False,
@@ -334,6 +344,10 @@ class PipelineSession:
                     prediction = self.motion.update(
                         frame, accepted, motion_t_ns=motion_stamp
                     )
+                    spatial = self.spatial.update(
+                        frame, accepted, self.motion.stationary, motion_stamp
+                    )
+                    self.log.write("spatial", **spatial)
                     # Publish at the browser's 5 Hz cadence. Retaining only
                     # every raw camera frame would evict a clicked image before
                     # a human could react on fast cameras. Inference/evidence
@@ -371,6 +385,7 @@ class PipelineSession:
                             detector_status=result.status.value,
                             identity=identity_json,
                             prediction=prediction,
+                            spatial=spatial,
                             captured_at=captured_at,
                             published_at=now,
                         )
@@ -409,7 +424,9 @@ class PipelineSession:
                 )
                 self._frames.clear()
                 self._reference = None
+                self.spatial.invalidate("pipeline_ended")
                 self._publish(
+                    spatial=self.spatial.view(),
                     status=terminal,
                     error=error,
                     frame_token=None,
@@ -487,11 +504,14 @@ class PipelineSession:
                 raise ValueError("Could not encode selected reference")
             self.identity.enroll(cached["frame"], track)
             self.motion.history.clear()
+            self.spatial.history.clear()
+            self.spatial.feet_visible = self.spatial.assume_behind = False
             self.epoch = str(uuid4())
             token = str(uuid4())
             self._reference = (token, reference.tobytes())
             self._frames.clear()
             self._publish(
+                spatial=self.spatial.view(),
                 frame_token=None,
                 tracks=[],
                 identity=None,
@@ -521,10 +541,13 @@ class PipelineSession:
                 stationary=self.motion.stationary,
                 policy=self.config.motion_policy,
             )
+            self.spatial.history.clear()
+            self.spatial.feet_visible = self.spatial.assume_behind = False
             self.epoch = str(uuid4())
             self._reference = None
             self._frames.clear()
             self._publish(
+                spatial=self.spatial.view(),
                 frame_token=None,
                 tracks=[],
                 identity=None,
@@ -538,7 +561,10 @@ class PipelineSession:
         with self._control:
             self._guard_running(run_id, epoch)
             self.motion.set_stationary(value)
-            self._publish(prediction=None)
+            self.spatial.history.clear()
+            if not value:
+                self.spatial.invalidate("camera_moving")
+            self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
 
     def pose(self, epoch, position):
@@ -547,7 +573,8 @@ class PipelineSession:
             self._guard_running(self.run_id, epoch)
             self.controller.set_camera(position)
             self.motion.set_stationary(False)
-            self._publish(prediction=None)
+            self.spatial.invalidate("camera_pose_changed")
+            self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
 
     def acknowledge(self, epoch, plan_id, waypoint_index):
@@ -556,7 +583,8 @@ class PipelineSession:
             self._guard_running(self.run_id, epoch)
             self.controller.acknowledge(plan_id, waypoint_index)
             self.motion.set_stationary(False)
-            self._publish(prediction=None)
+            self.spatial.invalidate("camera_pose_changed")
+            self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
 
     def tick(self):
@@ -592,3 +620,55 @@ class PipelineSession:
             if not self.engaged or run_id != self.run_id:
                 raise ValueError("Pipeline changed; refresh state")
             return self.log.path.name, self.log.path.read_bytes()
+
+    def calibrate_floor(self, run_id, epoch, points, image_size, camera_origin):
+        """Fit measured correspondences only on a fresh, stationary source."""
+        with self._control:
+            self._guard_running(run_id, epoch)
+            info = self.snapshot()["pipeline"]
+            if (
+                not self.motion.stationary
+                or info.get("frame_stale")
+                or info.get("image_size") != image_size
+            ):
+                raise ValueError("Need a fresh stationary frame of the same dimensions")
+            result = self.spatial.calibrate(points, image_size, camera_origin)
+            self.log.write(
+                "operator_action",
+                action="calibrate_floor",
+                points=points,
+                calibration=result,
+            )
+            self._publish(spatial=self.spatial.view())
+            return self.snapshot()
+
+    def mark_obstacle(self, run_id, epoch, calibration_id, pixels, measurement_id):
+        """Measure marked floor contact; independent tape truth is not an input."""
+        with self._control:
+            self._guard_running(run_id, epoch)
+            if (
+                not self.spatial.calibration
+                or self.spatial.calibration.id != calibration_id
+            ):
+                raise ValueError("Calibration changed or is unavailable")
+            result = self.spatial.mark_obstacle(pixels, measurement_id)
+            self.log.write("scene_measurement", **result)
+            self._publish(spatial=self.spatial.view())
+            return self.snapshot()
+
+    def spatial_assumptions(self, run_id, epoch, feet_visible, assume_behind):
+        """Explicit operator assumptions, never an identity or hidden-position label."""
+        with self._control:
+            self._guard_running(run_id, epoch)
+            if not self.spatial.calibration:
+                raise ValueError("Calibrate first")
+            self.spatial.feet_visible = feet_visible
+            self.spatial.assume_behind = assume_behind
+            self.log.write(
+                "operator_action",
+                action="spatial_assumptions",
+                feet_visible=feet_visible,
+                assume_behind=assume_behind,
+            )
+            self._publish(spatial=self.spatial.view())
+            return self.snapshot()

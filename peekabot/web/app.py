@@ -126,6 +126,29 @@ class StationaryInput(PipelineCommandInput):
     stationary: StrictBool
 
 
+class FloorInput(PipelineCommandInput):
+    """Measured floor correspondences; never an expected obstacle distance."""
+
+    points: list[list[float]] = Field(min_length=4, max_length=32)
+    image_size: list[int] = Field(min_length=2, max_length=2)
+    camera_origin: list[float] = Field(min_length=2, max_length=2)
+
+
+class ObstacleInput(PipelineCommandInput):
+    """One manual base point or two floor-contact endpoints."""
+
+    calibration_id: str
+    pixels: list[list[float]] = Field(min_length=1, max_length=2)
+    measurement_id: str = Field(min_length=1, max_length=64)
+
+
+class SpatialAssumptionsInput(PipelineCommandInput):
+    """Conditional hypotheses; not ground truth or detector output."""
+
+    feet_visible: StrictBool = False
+    assume_behind: StrictBool = False
+
+
 def create_app(
     controller: RecoveryController | None = None,
     run_clock: bool = True,
@@ -351,6 +374,41 @@ def create_app(
         """Declare camera motion/stationarity and discard previous image velocity."""
         return pipeline_call(
             lambda: live.stationary(body.run_id, body.epoch, body.stationary)
+        )
+
+    @app.post("/api/v1/pipeline/floor")
+    def pipeline_floor(body: FloorInput):
+        """Calibrate a fixed floor from measured pairs; no invented metric scale."""
+        return pipeline_call(
+            lambda: live.calibrate_floor(
+                body.run_id,
+                body.epoch,
+                body.points,
+                body.image_size,
+                body.camera_origin,
+            )
+        )
+
+    @app.post("/api/v1/pipeline/obstacle")
+    def pipeline_obstacle(body: ObstacleInput):
+        """Project manually marked floor contact under the current calibration."""
+        return pipeline_call(
+            lambda: live.mark_obstacle(
+                body.run_id,
+                body.epoch,
+                body.calibration_id,
+                body.pixels,
+                body.measurement_id,
+            )
+        )
+
+    @app.post("/api/v1/pipeline/spatial-assumptions")
+    def pipeline_assumptions(body: SpatialAssumptionsInput):
+        """Declare optional floor proxy/occlusion assumptions explicitly."""
+        return pipeline_call(
+            lambda: live.spatial_assumptions(
+                body.run_id, body.epoch, body.feet_visible, body.assume_behind
+            )
         )
 
     @app.get("/api/v1/pipeline/frames/{token}.jpg")

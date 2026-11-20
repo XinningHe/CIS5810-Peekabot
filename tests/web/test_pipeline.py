@@ -380,6 +380,61 @@ def test_input_types_and_resource_run_guards(setup):
         ).status_code
         == 409
     )
+
+
+def test_calibration_obstacle_api_keeps_supplied_planner_target(setup):
+    client, session, runtimes = setup
+    state = start(client, stationary=True)
+    assert not state["pipeline"]["spatial"]["available"]
+    points = [
+        [0.0, 0.0, 0.0, 0.0],
+        [240.0, 0.0, 4.0, 0.0],
+        [240.0, 160.0, 4.0, 4.0],
+        [0.0, 160.0, 0.0, 4.0],
+    ]
+    response = client.post(
+        "/api/v1/pipeline/floor",
+        json={
+            **tokens(state),
+            "points": points,
+            "image_size": [240, 160],
+            "camera_origin": [2.0, 0.0],
+        },
+    )
+    assert response.status_code == 200, response.text
+    state = response.json()
+    cal = state["pipeline"]["spatial"]["calibration"]["id"]
+    marked = client.post(
+        "/api/v1/pipeline/obstacle",
+        json={
+            **tokens(state),
+            "calibration_id": cal,
+            "pixels": [[120.0, 40.0]],
+            "measurement_id": "test-base",
+        },
+    )
+    assert marked.status_code == 200, marked.text
+    value = marked.json()
+    assert value["pipeline"]["spatial"]["obstacle"][
+        "horizontal_range_m"
+    ] == pytest.approx(1.0)
+    assert value["scene"]["target"] == {"x": 2.0, "y": 2.4}
+    assert (
+        client.post(
+            "/api/v1/pipeline/floor",
+            json={
+                **tokens(state),
+                "points": points,
+                "image_size": [100, 100],
+                "camera_origin": [2.0, 0.0],
+            },
+        ).status_code
+        == 409
+    )
+    moved = client.post(
+        "/api/v1/pipeline/stationary", json={**tokens(state), "stationary": False}
+    ).json()
+    assert not moved["pipeline"]["spatial"]["available"]
     assert (
         client.get("/api/v1/pipeline/episode", params={"run_id": "old-run"}).status_code
         == 409
