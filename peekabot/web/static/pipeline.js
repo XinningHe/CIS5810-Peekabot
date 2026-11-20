@@ -38,7 +38,10 @@ function drawPipelineFrame(image, frame, epoch) {
     if (prediction.value) {
       ctx.strokeStyle = "#69b6ff"; ctx.fillStyle = "#69b6ff"; ctx.setLineDash([6,5]);
       ctx.beginPath(); ctx.moveTo(...prediction.value.center);
-      for (const f of prediction.forecasts || []) { ctx.lineTo(...f.center); ctx.fillText(`+${f.offset_s}s`, f.center[0]+5, f.center[1]); }
+      for (const [i, f] of (prediction.forecasts || []).entries()) {
+        ctx.lineTo(...f.center);
+        ctx.fillText(`+${f.offset_s}s`, f.center[0]+5, f.center[1]+22*(i+1));
+      }
       ctx.stroke(); ctx.setLineDash([]);
     }
   }
@@ -104,7 +107,7 @@ function renderPipeline(data) {
     "No current prediction: awaiting verified observations, camera moving, or estimate expired.";
   element("prediction-details").textContent = prediction ?
     `${p.prediction.policy || "baseline"} · gap ${prediction.seconds_missing.toFixed(2)} s · ${p.prediction.reason || "baseline"} · ${p.prediction.sample_count ?? "?"} fit samples · heuristic search radius ${prediction.search_radius_px.toFixed(1)} px` :
-    `Reason: ${p?.prediction?.reason || "no verified history"}. No metric map conversion.`;
+    `Reason: ${p?.prediction?.reason || "no verified history"}. Pixel forecast unavailable.`;
   element("stationary-summary").textContent = p?.stationary ?
     "Operator declares camera stationary. Declare motion before moving it." :
     "Prediction disabled until the camera is declared stationary.";

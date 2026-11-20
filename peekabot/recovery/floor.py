@@ -6,9 +6,11 @@ are never projected; optional bbox-bottom proxies require a feet-visible declara
 """
 
 from collections import deque
-from math import cos, sin, tau, hypot
+from math import cos, hypot, sin, tau
 from uuid import uuid4
+
 import numpy as np
+
 from peekabot.tracker.motion import predict_motion
 
 
@@ -41,6 +43,8 @@ def inside(p, polygon):
 
 def clip(subject, boundary):
     """Intersect convex polygons; no extrapolation outside calibrated floor."""
+    if len(subject) < 3 or len(boundary) < 3:
+        return []
     result = list(subject)
     for a, b in zip(boundary, boundary[1:] + boundary[:1]):
         old, result = result, []
@@ -58,7 +62,8 @@ def clip(subject, boundary):
             if (sp >= 0) != (sq >= 0):
                 f = sp / (sp - sq)
                 result.append([p[i] + f * (q[i] - p[i]) for i in (0, 1)])
-    return hull(result) if len(result) >= 3 else []
+    result = hull(result) if len(result) >= 3 else []
+    return result if len(result) >= 3 else []
 
 
 def segment_range(origin, a, b):

@@ -1,8 +1,10 @@
 """Synthetic known geometry; no real metric-accuracy claim."""
 
 from types import SimpleNamespace
+
 import numpy as np
 import pytest
+
 from peekabot.recovery.floor import FloorCalibration, SpatialSession
 
 POINTS = [[0, 0, 0, 0], [200, 0, 4, 0], [200, 200, 4, 4], [0, 200, 0, 4]]
@@ -85,3 +87,16 @@ def test_unavailable_motion_region_is_not_a_geometric_contradiction():
     assert value["conditional_occlusion"]["consistent"] is None
     s.calibrate(POINTS, [200, 200], [2, 0])
     assert not s.feet_visible and not s.assume_behind
+
+
+def test_collinear_camera_and_base_has_no_shadow_area():
+    s = SpatialSession()
+    s.calibrate(POINTS, [200, 200], [0, 0])
+    s.mark_obstacle([[50, 50], [100, 100]], "edge-on-base")
+    s.feet_visible = s.assume_behind = True
+    f = SimpleNamespace(source_id="s", frame_id=0, rgb=np.zeros((200, 200, 3)))
+    s.update(f, dict(track_id=1, bbox_xyxy=[90, 20, 110, 100]), True, 1_000_000_000)
+    result = s.update(f, None, True, 1_200_000_000)
+    assert result["possible_region_m"]
+    conditional = result["conditional_occlusion"]
+    assert conditional["consistent"] is None and conditional["minimum_range_m"] is None

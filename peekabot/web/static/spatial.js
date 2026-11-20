@@ -32,7 +32,7 @@ function renderSpatial(data) {
       hypothesis.consistent ? `IF behind this base AND within the heuristic motion region: horizontal range ≥ ${hypothesis.minimum_range_m.toFixed(3)} m. This does not establish occupancy.` :
         "The computed motion region and behind-base assumption do not overlap.") :
     `No hidden-person range claim. ${s?.proxy_reason || "Requires calibrated floor, prior feet proxy, loss and explicit behind-base assumption."}`;
-  element("base-points").textContent = spatialBasePoints.length ? JSON.stringify(spatialBasePoints) : "No base points collected.";
+  element("base-points").textContent = spatialBasePoints.length ? JSON.stringify(spatialBasePoints.map(p => p.map(v => Number(v.toFixed(1))))) : "No base points collected.";
   element("spatial-click-help").textContent = spatialClickMode ?
     `Video click mode: ${spatialClickMode}. Finish / cancel clicks to return to person enrollment.` : "Video clicks enroll a person.";
   element("calibration-fit").textContent = s?.calibration ?
@@ -108,14 +108,14 @@ element("apply-floor").onclick = () => spatialInput(async () => {
   const points=JSON.parse(element("floor-points").value), origin=JSON.parse(element("floor-origin").value);
   if (!Array.isArray(points) || points.length < 4 || points.some(p => !Array.isArray(p) || p.length !== 4 || !p.every(Number.isFinite)) ||
       !Array.isArray(origin) || origin.length !== 2 || !origin.every(Number.isFinite)) throw Error("Enter at least four finite measured rows and the camera's measured ground X/Y. null is not a measurement.");
-  await pipelineCommand("floor",{points,image_size:current.pipeline.image_size,camera_origin:origin});
-  spatialClickMode=null; spatialBasePoints=[];
+  const result = await pipelineCommand("floor",{points,image_size:current.pipeline.image_size,camera_origin:origin});
+  if (result?.pipeline?.spatial?.available) { spatialClickMode=null; spatialBasePoints=[]; renderSpatial(current); }
 });
 element("save-base").onclick = () => spatialInput(async () => {
   const id=element("measurement-id").value.trim();
   if (!id || !spatialBasePoints.length) throw Error("Mark one or two base points and enter a unique measurement ID.");
-  await pipelineCommand("obstacle",{calibration_id:current.pipeline.spatial.calibration.id,pixels:spatialBasePoints,measurement_id:id});
-  spatialClickMode=null; spatialBasePoints=[];
+  const result = await pipelineCommand("obstacle",{calibration_id:current.pipeline.spatial.calibration.id,pixels:spatialBasePoints,measurement_id:id});
+  if (result?.pipeline?.spatial?.obstacle?.measurement_id === id) { spatialClickMode=null; spatialBasePoints=[]; renderSpatial(current); }
 });
 for (const id of ["feet-proxy","behind-assumption"]) element(id).onchange = () => pipelineCommand("spatial-assumptions",{
   feet_visible:element("feet-proxy").checked,assume_behind:element("behind-assumption").checked,

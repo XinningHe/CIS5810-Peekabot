@@ -30,7 +30,9 @@ async function command(operation) {
   revision++;
   element("error").textContent = "";
   try {
-    render(await operation());
+    const data = await operation();
+    render(data);
+    return data;
   } catch (error) {
     element("error").textContent = error.message;
   } finally {

@@ -20,9 +20,9 @@ from peekabot.identity import IdentityFrame
 from peekabot.recovery import Scene
 from peekabot.recovery.controller import RecoveryController
 from peekabot.recovery.episode import EpisodeLog, json_value
+from peekabot.recovery.floor import SpatialSession
 from peekabot.recovery.identity_bridge import IdentityRecoveryBridge
 from peekabot.recovery.motion_bridge import MotionObservationBridge
-from peekabot.recovery.floor import SpatialSession
 
 
 @dataclass(frozen=True)

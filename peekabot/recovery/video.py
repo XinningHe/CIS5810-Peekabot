@@ -1,10 +1,10 @@
 """Real video/identity/motion client. No synthetic inference fallback."""
 
 import argparse
-from dataclasses import asdict, replace
 import json
-from pathlib import Path
 import time
+from dataclasses import asdict, replace
+from pathlib import Path
 
 from .contracts import Point, Rect, Scene
 from .controller import RecoveryController
@@ -95,6 +95,7 @@ def run(args, log):
     -> operator actions -> cleanup. All modules share the supplied episode log.
     """
     import cv2
+
     from peekabot.detector import (
         DetectorConfig,
         DetectorStatus,
