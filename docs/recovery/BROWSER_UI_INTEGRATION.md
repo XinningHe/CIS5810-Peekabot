@@ -4,9 +4,9 @@ The browser now displays the real detection → tracking → identity → motion
 recovery pipeline, with one controller, supplied map, and episode log.
 Standalone native video and legacy map simulation remain available.
 
-**Branch:** `feature/browser-pipeline-ui`, based on integration commit `541b450`.
-This guide describes the browser feature branch; implementation and validation
-were completed before publication.
+**Current branches:** `feature/iteration2` adds short-gap forecasts;
+`feature/iteration3` adds measured floor calibration and separate spatial views.
+The original browser integration was based on `541b450`. See [iteration gates](ITERATIONS.md).
 
 ## Start here
 
@@ -51,6 +51,7 @@ operator service, not an authenticated multiuser deployment.
 | [web/pipeline.py](../../peekabot/web/pipeline.py) | `RealPipelineRuntime` loads actual OpenCV/YOLO/ByteTrack/OSNet; `PipelineSession` owns lifecycle, evidence, controller, frame cache, and log |
 | [web/app.py](../../peekabot/web/app.py) | New guarded source/enrollment/control/JPEG endpoints; existing state/map routes use the same live controller |
 | [pipeline.js](../../peekabot/web/static/pipeline.js) | Frame-matched video, pixel overlays, reference/evidence cards, guarded click selection and controls |
+| [spatial.js](../../peekabot/web/static/spatial.js), [floor.py](../../peekabot/recovery/floor.py) | Explicit measured floor calibration, manual base range and conditional regions in a separate view |
 | [map.js](../../peekabot/web/static/map.js) | Shared recovery map/state; simulation controls disabled while capture owns the session |
 | [index.html](../../peekabot/web/static/index.html), [style.css](../../peekabot/web/static/style.css) | Responsive video/evidence/dashboard layout and explicit coordinate boundary |
 | [test_pipeline.py](../../tests/web/test_pipeline.py) | Synthetic session/HTTP tests plus opt-in actual Chromium integration |
@@ -114,26 +115,38 @@ in memory, not silently written into the system log.
 
 ### What prediction currently means
 
-The existing predictor returns one estimated center, image velocity, missing
-seconds and a search radius. The UI draws a cross/circle, not a future path or
-observed trail. With a current observation, missing time is zero and the center
-is anchored to the observation. During loss it extrapolates constant velocity
-for at most 1.5 seconds, then returns no estimate. At least three consecutive
-identity-approved samples spanning 0.05 seconds within the recent 0.5-second
-window are required for velocity estimation; otherwise velocity stays zero.
-Prediction is disabled until Camera stationary is declared.
+The shared predictor returns center, velocity, missing seconds and a heuristic
+radius. Iteration 2 draws green observed segments, blue constant-velocity future
+positions and the magenta current estimate/search region. Forecast offsets
+(+0.25/+0.5/+1 s) may not extend beyond 1.5 seconds from the last accepted observation.
+`baseline` fits consecutive samples over 0.5 s; default `gap_tolerant` uses up to
+1 second and timestamp gaps no larger than 0.3 s. Both need three samples spanning
+0.05 s for nonzero velocity. Camera stationarity is required. State transitions
+and recognition on reappearance do not establish forecast accuracy.
 
-Future trajectory polylines/arrows, observed-trail rendering, and
-prediction-driven moving targets on the metric map are not implemented. State
-transitions and recognition on reappearance do not prove trajectory accuracy.
+### Measured floor view
+
+Open **Calibrate and mark an obstacle** after declaring stationarity. Collect
+4–32 image/floor correspondences, enter measured floor coordinates and camera
+ground origin, then apply. No metric values appear before calibration. Mark
+one floor-contact point or two base endpoints with a unique measurement ID.
+The returned horizontal floor range/base width is not 3D depth or object height.
+
+An optional bbox-bottom proxy requires visible feet at the last observation.
+The heuristic motion ring must lie within the measured footprint; outside
+geometry is unavailable. An explicit behind-base assumption can intersect the
+ring with a floor shadow beyond the marked base. A conditional minimum range
+is not proof of presence, and missing geometry is not a contradiction. Movement,
+source/dimensions changes and restart invalidate calibration. Disabling the feet
+proxy removes its history. The supplied planner map/target are never changed.
 
 ### Coordinates and time
 
 - Video centers/boxes/search radius: original-image pixels, top-left origin,
   x right / y down. Velocity is px/s. Prediction is never fed back as evidence.
 - Map/target/camera/route: supplied world metres. World target remains stationary;
-  there is no validated pixel-to-world conversion, camera localization, or
-  moving-target world prediction. The example map is not a measurement of the room.
+  the separate calibrated floor-contact view does not localize the camera or
+  update the moving-target planner. The example map is not a measurement of the room.
 - Webcam freshness uses host monotonic acquisition nanoseconds; live recovery
   deadlines use a running monotonic seconds clock.
 - Recorded playback uses frame index/FPS for supervisor/motion timing and is
@@ -146,15 +159,19 @@ transitions and recognition on reappearance do not prove trajectory accuracy.
 mode, a `pipeline` object: status, run ID, frame token/ID/capture timestamp,
 image size, detector status, current observed tracks, full identity result,
 prediction metadata, stationarity, reference token, model provenance, error,
-frame acquisition age, `frame_stale` display flag, and episode filename. The top-level `epoch` guards
+frame acquisition age, `frame_stale` display flag, episode filename/UUID,
+`motion_policy`, and separate `spatial` state. The top-level `epoch` guards
 selection generation. No JPEG bytes or raw RGB arrays are included in JSON.
 
 | Method / route | Fields / response |
 | --- | --- |
-| POST `/api/v1/pipeline/start` | `epoch`; optional `source` (`webcam`/`video`), `camera` (0–20), `video_path`, checkpoint/config paths, `device` (default CPU), `stationary` (default false). Uses current supplied scene/pose; returns fresh external controller/epoch and starting status. |
+| POST `/api/v1/pipeline/start` | `epoch`; optional `source` (`webcam`/`video`), `camera` (0–20), `video_path`, checkpoint/config paths, `device` (default CPU), `stationary` (default false), `motion_policy` (`baseline`/`gap_tolerant`, default latter). Uses current supplied scene/pose; returns fresh external controller/epoch and starting status. |
 | POST `/api/v1/pipeline/enroll` | `run_id`, `epoch`, `frame_token`, `track_id`. Successful reference enrollment returns VERIFY and rotates epoch. |
 | POST `/api/v1/pipeline/clear` | `run_id`, `epoch`. Clear reference/UID/history/route, preserve map/current supplied pose, rotate epoch. |
 | POST `/api/v1/pipeline/stationary` | `run_id`, `epoch`, strict boolean `stationary`. Clear prior image-motion fit. |
+| POST `/api/v1/pipeline/floor` | `run_id`, `epoch`, `points` rows `[u,v,x_m,y_m]`, `image_size` `[width,height]`, `camera_origin` `[x_m,y_m]`. Requires fresh stationary same-size source. |
+| POST `/api/v1/pipeline/obstacle` | `run_id`, `epoch`, current `calibration_id`, `pixels` (1–2 base points), unique `measurement_id`. No ground-truth range input. |
+| POST `/api/v1/pipeline/spatial-assumptions` | `run_id`, `epoch`, strict booleans `feet_visible`, `assume_behind`. Assumptions only, never labels/evidence. |
 | POST `/api/v1/pipeline/stop` | `run_id`, `epoch`. Return stopped or still-stopping snapshot; no new run while worker alive. |
 | GET `/api/v1/pipeline/frames/{token}.jpg?run_id=...` | Exact retained original-size JPEG; no newer-frame substitution. |
 | GET `/api/v1/pipeline/reference/{token}.jpg?run_id=...` | Current selected-person crop only. |
@@ -177,7 +194,8 @@ Each Start creates `episodes/browser-<run-id>.system.jsonl` (ignored by Git).
 The same log contains source/model configuration, capture stamps/observed
 tracks, identity results, predictions with coordinate metadata, transitions,
 plans, reference selection, stationarity, pose/arrival, Clear, Start/Stop, and
-failure/end events. JPEG/frame/reference buffers are memory-only. No video is
+failure/end events. Iteration 3 adds `spatial` frame events and manual
+`scene_measurement` events; held-out tape truth remains in a separate file. JPEG/frame/reference buffers are memory-only. No video is
 recorded automatically. Human outcome labels remain separate and are never
 loaded by runtime; use [the annotation command](../../scripts/annotate_recovery_episode.py).
 
@@ -207,7 +225,7 @@ Actual hardware/model/transport smoke, with **no automatic target enrollment**:
 .venv-runtime/bin/python scripts/smoke_browser_pipeline.py --camera 0 --frames 3
 ```
 
-Current validation: **161 tests passed**, one opt-in Chromium test skipped in
+Original browser integration validation: **161 tests passed**, one opt-in Chromium test skipped in
 the default suite; the opt-in Chromium test passed separately. JavaScript unit
 and syntax checks passed. The real HTTP camera smoke acquired **three real
 1920×1080 frames**, detector OK, fetched their exact JPEGs, and released capture
@@ -215,6 +233,8 @@ on Stop. Identity stayed NOT_ENROLLED and prediction values were null.
 
 Still unvalidated: real selected-person recognition/occlusion recovery in the
 browser, real recorded-video evaluation, physical route execution, Docker
-image build/runtime, and map conversion/localization. Synthetic browser tests
+image build/runtime, physical floor-range accuracy and camera localization. Synthetic browser tests
 establish browser controls/rendering, not real ReID accuracy or physical success.
 CPU is the validated startup choice; earlier automatic MPS NMS failed.
+
+Current iteration-specific checks and commands are in [ITERATIONS.md](ITERATIONS.md).

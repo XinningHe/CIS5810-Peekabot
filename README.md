@@ -7,10 +7,13 @@ plan how an observer could regain sight of them using a supplied map.
 with identity-approved observations feeding a short-horizon motion predictor
 and a **shared browser dashboard**: live video, selected-person reference, identity
 evidence, pixel predictions, recovery state, supplied map, and one episode log.
+Iteration 2 adds short-gap forecasts; iteration 3 adds manually calibrated floor
+measurements, conditional uncertainty regions and independent range scoring.
 
 > **Coordinate boundary:** video predictions are **image pixels**. Recovery
-> plans use **supplied world metres**. There is no validated conversion between
-> them, so predictions never replace the map's supplied target position.
+> plans use **supplied world metres**. Iteration 3 adds a separate, manually
+> calibrated floor view; it never replaces the planner's supplied target.
+> **Without measured calibration, all floor estimates remain unavailable.**
 
 [Run it](#run-it) · [Architecture](#architecture) · [Read the logic](#where-to-read-the-logic)
 · [Python APIs](#python-api-map) · [REST API](#rest-api)
@@ -25,6 +28,7 @@ evidence, pixel predictions, recovery state, supplied map, and one episode log.
 | [Identity](peekabot/identity/verifier.py) | Enroll the clicked person; compare current crops against their appearance gallery; approve rebinding to a new tracker ID | `IdentityVerifier.enroll / verify` |
 | [Target memory](peekabot/tracker/target_memory.py) | Keep the selected identity, approved tracker binding, and observed center history | `TargetMemory.update_verified` |
 | [Motion](peekabot/tracker/motion.py) | Estimate image velocity and extrapolate briefly during a gap; assumes a stationary camera | `predict_motion(history, timestamp_ns)` |
+| [Floor measurements](peekabot/recovery/floor.py) | Project manually marked floor contact into metres after measured calibration; optional conditional loss regions | `FloorCalibration / SpatialSession` |
 | [Supervisor](peekabot/state_machine/machine.py) | Decide whether to hold, verify, track, plan, move, or declare loss | `Supervisor.observe / tick` |
 | [Recovery controller](peekabot/recovery/controller.py) | Connect supervisor, supplied camera pose, viewpoint planning, and waypoint acknowledgments | `RecoveryController` |
 | [Planner](peekabot/recovery/viewpoints.py) | Rank visible, reachable viewpoints within a travel budget; use collision-checked A* routes | `choose_viewpoint(scene, camera)` |
@@ -62,13 +66,23 @@ Open **http://localhost:8000**. The page initially has no camera running.
 
 Green boxes are observations; gold boxes indicate the approved binding, which
 alone is not current identity confirmation. Magenta circles are predictions.
-The current predictor draws **one estimated center and search circle**, not a
-future path or an observed trail. While you are visible, the estimate is anchored
-to your current center. During loss it extrapolates at constant image velocity
-for at most **1.5 seconds**, then expires. It needs at least three consecutive
-verified samples within its recent window to estimate nonzero velocity; otherwise
-velocity stays zero. Future trajectory polylines and prediction-driven map target
-updates are **not implemented**.
+Iteration 2 adds a green observation trail and dashed blue future positions at
++0.25/+0.5/+1 seconds where the **1.5-second total horizon** permits. Magenta
+marks the current estimate and heuristic search region, not a confidence interval.
+The default `gap_tolerant` fit uses up to 1 second of accepted observations,
+bridging gaps of at most 0.3 seconds. Select `baseline` in Real model settings to
+use the original consecutive-frame fit. Both need three samples spanning 0.05 s
+for velocity; otherwise they hold position. Longer fitting can lag turns:
+accuracy must be measured against hold-last, not inferred from the display.
+
+**Iteration 3 controls:** open **Calibrate and mark an obstacle**. Collect four
+or more spread-out floor points, enter their measured X/Y metres and the
+camera's ground X/Y, then apply. Mark one obstacle base point or two visible
+base endpoints and save a unique measurement ID. A separate floor view shows
+horizontal range and marked base width. No measured points are prefilled.
+The optional feet proxy and behind-base hypothesis enable expiring heuristic
+regions; disappearance alone never proves a hidden person's position.
+See [the calibration and comparison walkthrough](docs/recovery/ITERATIONS.md).
 
 A tracker ID never replaces OSNet verification. The server captures the camera;
 this does not use browser `getUserMedia`. Keep **one Uvicorn worker** and one
@@ -215,7 +229,7 @@ The standalone native CLI is still an independent alternative.
 | Preserve unknown availability | Failed/stale inference calls the watchdog; it does not invent a negative visual observation. Missing or ambiguous target evidence is unconfirmed. |
 | Keep predictions out of evidence | Extrapolated centers are never fed back into tracking history or supervisor confirmation. |
 | Require a stationary camera | Colin's model estimates image motion. Camera movement invalidates that velocity, so movement declarations clear history. |
-| Keep pixels and metres separate | There is no calibration/localization bridge. The planner retains the supplied stationary world target. |
+| Keep the planner target supplied | Optional calibrated floor-contact estimates appear in a separate view. Camera localization and moving-target map integration remain unavailable. |
 | Separate replay and freshness clocks | Constant-rate replay uses frame index/FPS for motion and supervisor timing; detector/identity freshness uses host monotonic decode time. Live recovery uses a running monotonic clock. |
 | Pair images with evidence | JPEGs and metadata share immutable tokens. Clicks include frame, run, and selection generation; cached selections expire after 3 seconds. |
 | Version commands and routes | REST epochs reject old-session writes; plan IDs and waypoint indices reject obsolete or duplicate arrival acknowledgments. |
@@ -247,11 +261,13 @@ Start here rather than reading every file in the repository:
 | 1b | [web/app.py](peekabot/web/app.py), [pipeline.js](peekabot/web/static/pipeline.js) | Guarded HTTP endpoints → frame-matched browser rendering/clicks; [video.py](peekabot/recovery/video.py) remains the standalone alternative |
 | 2 | [identity_bridge.py](peekabot/recovery/identity_bridge.py): `enroll`, `update` | How actual verifier results become supervisor evidence and approved motion samples |
 | 3 | [motion_bridge.py](peekabot/recovery/motion_bridge.py): `update`, `set_stationary` | Observation-only history, expiry, stationarity reset, and explicit pixel metadata |
-| 4 | [motion.py](peekabot/tracker/motion.py): `predict_motion` | Colin's line fit over up to 0.5 s of uninterrupted observations; prediction expires after 1.5 s |
+| 4 | [motion.py](peekabot/tracker/motion.py): `predict_motion` | Selectable baseline and short-gap line fits; forecasts share a 1.5 s lifetime |
+| 4b | [floor.py](peekabot/recovery/floor.py), [spatial.js](peekabot/web/static/spatial.js) | Measured plane mapping, bounded footprint, manual base range, explicit assumptions, separate canvas |
 | 5 | [controller.py](peekabot/recovery/controller.py): `_maybe_plan`, `acknowledge`, `set_camera` | Planning, route versions, measured pose changes, and operator arrival guards |
 | 6 | [machine.py](peekabot/state_machine/machine.py): `observe`, `_advance`, `request_replan` | Confirmation streaks, silence/loss deadlines, and transitions |
 | 7 | [viewpoints.py](peekabot/recovery/viewpoints.py), [planning.py](peekabot/recovery/planning.py), [geometry.py](peekabot/recovery/geometry.py) | Candidate ranking, four-neighbour A*, inflated-obstacle clearance, and line of sight |
 | 8 | [episode.py](peekabot/recovery/episode.py), [annotation script](scripts/annotate_recovery_episode.py) | Correlated JSONL events and separate human labels |
+| 9 | [scene_metrics.py](peekabot_metrics_toolkit/scene_metrics.py) | Join logged base measurements to independent tape labels; range/width MAE and RMSE |
 
 **Implementation provenance:** the detector, baseline tracker, supervisor,
 map geometry/planner, and local demo were retained. The recovery delivery added
@@ -261,7 +277,7 @@ bridges, native orchestration/overlay, shared logging, annotation tool, and
 connection tests. The browser follow-up adds a shared session worker, token-matched
 JPEG transport, browser enrollment/reference/evidence/prediction controls, and
 unit/HTTP/Chromium tests. The identity backend has a small explicit-CPU import fix;
-Colin's predictor remains unchanged. See [merge notes](docs/recovery/LOCAL_INTEGRATION.md).
+Colin's original fit remains selectable; iteration 2 adds the bounded short-gap policy. Iteration 3 adds manual floor calibration without changing planner geometry. See [merge notes](docs/recovery/LOCAL_INTEGRATION.md).
 
 ## Python API map
 
@@ -380,7 +396,10 @@ optional installed command is `peekabot-metrics` after reinstalling the project.
 Do a **10-second webcam/review practice run** before collecting data. Automated
 codec/annotation tests use synthetic inputs and do not establish real identity
 accuracy. Forecast evaluation requires finalized continuous-visibility labels;
-it does not add a future-path display or change the predictor.
+it evaluates logged velocity against future independent boxes and hold-last. Use
+`--motion-policy baseline|gap_tolerant` to select the algorithm; `--policy` is only
+a report label. Floor-range evaluation uses a separate `scene-score` command
+and held-out tape labels; the native recorder does not collect browser calibration.
 
 ## Tests
 
@@ -432,11 +451,11 @@ Use one acquisition client at a time.
 
 | Verified | Still needs validation / implementation |
 | --- | --- |
-| **188 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
+| **Iteration 3: 214 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning. Iteration 2: 192 passed | Real recorded-video identity/occlusion recovery: no recording exists yet |
 | Actual Chromium dashboard test passed with a synthetic source: enrollment/reference/predictions/clear/stop/simulation | Real selected-person recognition and physical recovery in the browser |
 | Real OSNet CPU warmup and checkpoint checksum passed | Similarity/freshness calibration on project footage |
 | Real HTTP camera smoke: **3 real 1920×1080 frames**, detector OK; token-matched JPEG and Stop cleanup passed | No target was enrolled in that smoke run: identity NOT_ENROLLED, predictions null |
-| Prediction coordinate checks, map invariance, separate annotation tests passed | Pixel-to-world conversion, camera localization, moving-target world estimation |
+| Synthetic calibrated-floor geometry and guarded browser controls passed | Real held-out floor-range accuracy, camera localization and moving-target planner integration |
 | Node frame-pairing tests and JS syntax passed; Compose configuration validated | Docker runtime and real recorded-video/physical recovery remain unvalidated |
 
 Synthetic contract tests use the explicitly declared `FakeIdentityBackend`.
@@ -447,6 +466,8 @@ or end-to-end physical recovery claim is included.
 
 **Next validation input:** a stationary-camera recording with a selected target,
 occlusion, distractors, and reappearance.
+
+Current iteration gates and final checks: [ITERATIONS.md](docs/recovery/ITERATIONS.md).
 
 Further reading: [exact startup/provenance](docs/recovery/IDENTITY_MOTION_STARTUP.md)
 · [recovery architecture](docs/recovery/ARCHITECTURE.md)

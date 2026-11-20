@@ -21,7 +21,8 @@ working tree. Integrated the actual source and tests from:
 | Requested identity work (Git author XinningHe) | origin/feature/identity-verification | 1343c261458b0b484ed44eb76685f5888c429b53 |
 | Colin's predictor | origin/colin/motion-prediction | 10be0ba161bf661dab4ae6a6951b1dd88a158965 |
 
-No missing module was recreated. The predictor is byte-for-byte branch source.
+No missing module was recreated. The original predictor fit is retained as
+`baseline`; iteration 2 adds a selectable `gap_tolerant` fit (the bridge default).
 The identity source has one compatibility adjustment: explicit CPU device
 resolution returns before importing torch. Actual OSNet extraction still
 requires torch and torchreid. This lets the upstream injected-extractor CPU
@@ -45,9 +46,10 @@ The compatible TargetMemory changes retain its legacy methods.
    history while rebinding is pending. `predict_motion(history, t_capture_ns)`
    consumes dictionaries containing frame ID, timestamp, and center. Its
    `MotionPrediction` contains center, velocity_px_s, seconds_missing, and
-   search_radius_px. The branch fits recent uninterrupted observations over
-   0.5 seconds and stops extrapolating after 1.5 seconds. Predictions never
-   become new observations.
+   search_radius_px. `baseline` fits consecutive observations over 0.5 seconds;
+   `gap_tolerant` fits up to 1 second while rejecting timestamp gaps over 0.3 s.
+   Both expire after 1.5 seconds. Additive forecast offsets share that lifetime.
+   Predictions never become new observations.
 3. `draw_prediction` draws directly on the unscaled original video. Metadata
    explicitly identifies original-image pixels, top-left origin, x right,
    y down, image dimensions, source, and timebase. The overlay rejects a
@@ -68,7 +70,7 @@ declaration, not estimated visual odometry.
 
 ## Startup in this working tree
 
-Run from `/Users/viru/Desktop/CIS5810-Peekabot`. `.venv` is the Python 3.13
+**Local setup example:** run from `/Users/viru/Desktop/CIS5810-Peekabot`. `.venv` is the Python 3.13
 web/test/video environment. `.venv-runtime` is Python 3.11, created using
 `/usr/local/Caskroom/miniconda/base/envs/cis5810-p7/bin/python -m venv --system-site-packages .venv-runtime`.
 It inherits torch 2.2.2, torchvision 0.17.2, NumPy 1.26.4, and OpenCV 4.11.0.
@@ -104,8 +106,9 @@ Use CPU here: automatic MPS selection failed on torchvision NMS on this machine.
 The scene command above uses the existing supplied demo configuration unchanged.
 Its dimensions are not certified measurements. Use `--scene /absolute/path/to/your-measured-scene.json`
 for the actual measured map, with the same schema. The stationary world target
-and map are never replaced by image predictions. There is no validated pixel
-to world conversion, moving-target map prediction, or camera localization.
+and map are never replaced by image predictions. Iteration 3 adds only a separate
+browser floor-contact projection after measured calibration; no moving-target
+planner integration or camera localization. See [iteration startup](ITERATIONS.md).
 
 ## Recorded video validation, when a recording exists
 
@@ -176,10 +179,12 @@ not label their own recovery decisions as ground-truth success.
   inspection of the standalone native window remain unvalidated. The newer
   browser dashboard passed an actual Chromium test with a synthetic source. No recording was
   manufactured to stand in for the missing evaluation video.
-- Map conversion/calibration remains absent; all world positions stay supplied.
+- Physical floor calibration accuracy remains unvalidated. Planner world positions
+  stay supplied; the separate browser floor view requires measured calibration.
 - Docker runtime remains unvalidated. Node and the new actual-Chromium
   synthetic-source dashboard test now pass; see the browser integration guide.
 
 Rerun tests with `.venv-runtime/bin/python -m pytest`. Tests serving local HTTP
 need local socket access. Pytest uses importlib mode because upstream identity
-and detector tests have overlapping filenames. No commit or push was made.
+and detector tests have overlapping filenames. The historical integration gates
+above precede iterations 2/3; current branch gates are in [ITERATIONS.md](ITERATIONS.md).

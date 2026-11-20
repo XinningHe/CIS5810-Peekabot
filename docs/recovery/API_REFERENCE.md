@@ -223,6 +223,150 @@ def EpisodeLog.close(self)
 
 Flush and close the episode stream.
 
+## peekabot/recovery/floor.py
+
+Source-scoped planar measurements; no metric output without measured calibration.
+
+World points are user-measured floor coordinates, not recovered 3D structure.
+The camera ground origin must use that same coordinate frame. Person centers
+are never projected; optional bbox-bottom proxies require a feet-visible declaration.
+
+### `hull`
+
+```python
+def hull(points)
+```
+
+Counterclockwise convex hull, excluding collinear interior points.
+
+### `hull.cross`
+
+```python
+def hull.cross(a, b, c)
+```
+
+Signed planar turn.
+
+### `inside`
+
+```python
+def inside(p, polygon)
+```
+
+Closed convex-polygon containment.
+
+### `clip`
+
+```python
+def clip(subject, boundary)
+```
+
+Intersect convex polygons; no extrapolation outside calibrated floor.
+
+### `segment_range`
+
+```python
+def segment_range(origin, a, b)
+```
+
+Horizontal distance from a supplied origin to a marked floor segment.
+
+### `FloorCalibration`
+
+Normalized DLT mapping, restricted to the convex calibration footprint.
+
+### `FloorCalibration.__init__`
+
+```python
+def FloorCalibration.__init__(self, points, image_size, camera_origin)
+```
+
+Fit >=4 measured [image x,y, floor x,y] pairs; reject degeneracy.
+
+### `FloorCalibration.__init__.normalize`
+
+```python
+def FloorCalibration.__init__.normalize(p)
+```
+
+Center/scale coordinates before solving the homogeneous system.
+
+### `FloorCalibration._project`
+
+```python
+def FloorCalibration._project(self, p)
+```
+
+Project a validated point with a finite homogeneous denominator.
+
+### `FloorCalibration.project`
+
+```python
+def FloorCalibration.project(self, p)
+```
+
+Return metres only inside the measured image hull; otherwise None.
+
+### `FloorCalibration.describe`
+
+```python
+def FloorCalibration.describe(self)
+```
+
+Fit residual is training consistency, never held-out range accuracy.
+
+### `SpatialSession`
+
+Calibrated obstacle measurements and explicitly conditional loss regions.
+
+### `SpatialSession.__init__`
+
+```python
+def SpatialSession.__init__(self)
+```
+
+Start unavailable; never synthesize a default metric calibration.
+
+### `SpatialSession.invalidate`
+
+```python
+def SpatialSession.invalidate(self, reason)
+```
+
+Camera/source changes invalidate measurements and all spatial history.
+
+### `SpatialSession.calibrate`
+
+```python
+def SpatialSession.calibrate(self, points, image_size, camera_origin)
+```
+
+Replace calibration only after validation succeeds.
+
+### `SpatialSession.mark_obstacle`
+
+```python
+def SpatialSession.mark_obstacle(self, pixels, measurement_id)
+```
+
+Manual floor-contact point/visible base endpoints, not obstacle detection.
+
+### `SpatialSession.view`
+
+```python
+def SpatialSession.view(self)
+```
+
+Static scene state; dynamic hypotheses are recomputed per frame.
+
+### `SpatialSession.update`
+
+```python
+def SpatialSession.update(self, frame, accepted, stationary, stamp)
+```
+
+Publish a separate spatial event; never alter pixel evidence or planner target.
+
 ## peekabot/recovery/geometry.py
 
 Pure 2D collision and visibility functions; no API or perception dependency.
@@ -336,7 +480,7 @@ Keep original-image pixels separate from supplied world-map metres.
 ### `MotionObservationBridge.__init__`
 
 ```python
-def MotionObservationBridge.__init__(self, log, *, stationary=False)
+def MotionObservationBridge.__init__(self, log, *, stationary=False, policy='gap_tolerant')
 ```
 
 Disable prediction unless the operator declares a stationary camera.
@@ -794,6 +938,7 @@ detector_config: str = 'configs/detector_baseline.yaml'
 identity_config: str = 'configs/identity_baseline.yaml'
 device: Literal['cpu', 'auto', 'mps'] = 'cpu'
 stationary: StrictBool = False
+motion_policy: Literal['baseline', 'gap_tolerant'] = 'gap_tolerant'
 ```
 
 Explicitly start a server-side source with real inference and a fresh log.
@@ -822,6 +967,35 @@ stationary: StrictBool
 ```
 
 Operator declaration, not a camera-motion estimate.
+
+### `FloorInput`
+
+```python
+points: list[list[float]] = Field(min_length=4, max_length=32)
+image_size: list[int] = Field(min_length=2, max_length=2)
+camera_origin: list[float] = Field(min_length=2, max_length=2)
+```
+
+Measured floor correspondences; never an expected obstacle distance.
+
+### `ObstacleInput`
+
+```python
+calibration_id: str
+pixels: list[list[float]] = Field(min_length=1, max_length=2)
+measurement_id: str = Field(min_length=1, max_length=64)
+```
+
+One manual base point or two floor-contact endpoints.
+
+### `SpatialAssumptionsInput`
+
+```python
+feet_visible: StrictBool = False
+assume_behind: StrictBool = False
+```
+
+Conditional hypotheses; not ground truth or detector output.
 
 ### `create_app`
 
@@ -993,6 +1167,30 @@ def create_app.pipeline_stationary(body: StationaryInput)
 
 Declare camera motion/stationarity and discard previous image velocity.
 
+### `create_app.pipeline_floor`
+
+```python
+def create_app.pipeline_floor(body: FloorInput)
+```
+
+Calibrate a fixed floor from measured pairs; no invented metric scale.
+
+### `create_app.pipeline_obstacle`
+
+```python
+def create_app.pipeline_obstacle(body: ObstacleInput)
+```
+
+Project manually marked floor contact under the current calibration.
+
+### `create_app.pipeline_assumptions`
+
+```python
+def create_app.pipeline_assumptions(body: SpatialAssumptionsInput)
+```
+
+Declare optional floor proxy/occlusion assumptions explicitly.
+
 ### `create_app.pipeline_frame`
 
 ```python
@@ -1038,6 +1236,7 @@ detector_config: str = 'configs/detector_baseline.yaml'
 identity_config: str = 'configs/identity_baseline.yaml'
 device: str = 'cpu'
 stationary: bool = False
+motion_policy: str = 'gap_tolerant'
 ```
 
 Local source/model paths; supplied metric scene never comes from pixels.
@@ -1228,6 +1427,30 @@ Freeze flushed JSONL under the writer lock before HTTP sends it.
 
 Streaming the actively growing file directly could race Content-Length
 or return a partially appended event. Only metadata is copied here.
+
+### `PipelineSession.calibrate_floor`
+
+```python
+def PipelineSession.calibrate_floor(self, run_id, epoch, points, image_size, camera_origin)
+```
+
+Fit measured correspondences only on a fresh, stationary source.
+
+### `PipelineSession.mark_obstacle`
+
+```python
+def PipelineSession.mark_obstacle(self, run_id, epoch, calibration_id, pixels, measurement_id)
+```
+
+Measure marked floor contact; independent tape truth is not an input.
+
+### `PipelineSession.spatial_assumptions`
+
+```python
+def PipelineSession.spatial_assumptions(self, run_id, epoch, feet_visible, assume_behind)
+```
+
+Explicit operator assumptions, never an identity or hidden-position label.
 
 ## peekabot/identity/__init__.py
 
@@ -2039,10 +2262,22 @@ See enclosing class contract.
 ### `predict_motion`
 
 ```python
-def predict_motion(history, t_capture_ns: int) -> MotionPrediction | None
+def predict_motion(history, t_capture_ns: int, policy: str='baseline') -> MotionPrediction | None
 ```
 
-Predict from the latest uninterrupted observations (oldest first).
+Predict from accepted history (oldest first) using the selected gap policy.
+
+### `fit_samples`
+
+```python
+def fit_samples(history, policy='baseline')
+```
+
+Newest-first samples, bounded by time and a maximum observation gap.
+
+Gap-tolerant mode accepts skipped frame IDs, never a gap longer than 0.3s.
+Its 1s window supports sparse accepted observations; the baseline uses 0.5s
+and consecutive IDs exactly as before. No prediction becomes a sample.
 
 ## peekabot/tracker/target_memory.py
 

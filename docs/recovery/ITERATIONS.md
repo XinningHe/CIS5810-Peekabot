@@ -96,7 +96,7 @@ explicit synthetic perception. No physical accuracy improvement is claimed.
 Adversarial review fixes: lock the active policy control and show the actual
 policy; reject offline endpoints beyond the model's total 1.5-second lifetime.
 The policy survives Clear. Regression gate: 37 tests passed, one browser opt-in
-skipped; JavaScript checks passed. No recordings or generated artifacts are committed.
+skipped; JavaScript checks passed. No recordings, caches or runtime artifacts are committed.
 
 ## Iteration 3 measurement protocol
 
@@ -187,3 +187,33 @@ This includes an actual browser-API measurement log joined to separate truth,
 and stdlib-only CLI scoring. A deliberately wrong 2 m estimate against a 1 m
 label produces 1 m error. The untouched baseline script still completes native
 record/review/score/forecast on iteration 3 using synthetic perception/real codecs.
+
+## Final checks and branch use
+
+| Branch | Check | Result |
+| --- | --- | --- |
+| `feature/iteration2` | Full Python suite | 192 passed, 1 opt-in browser skipped |
+| `feature/iteration3` | Full Python suite after adversarial fixes | 214 passed, 1 opt-in browser skipped |
+| `feature/iteration3` | Actual Chromium + JavaScript guards | Passed; synthetic perception explicitly labeled |
+| `feature/iteration3` | Physical webcam HTTP/JPEG/start/stop smoke | Three real 1920×1080 frames; detector OK, no enrollment or calibration |
+| Both | Untouched baseline metrics compatibility | Passed record/review/score/forecast with synthetic perception and real codecs |
+
+One upstream TestClient deprecation warning remains. Adversarial fixes reject
+zero-area shadows, clear retracted/out-of-domain feet history, distinguish
+unavailable geometry from disagreement, retain rejected UI drafts, and prevent
+forecast evaluation from extending the 1.5-second lifetime. Lint and
+`git diff --check` passed. README, API/reference/OpenAPI and startup guides were updated.
+
+After stopping any server, select `git switch feature/iteration2` for the motion
+experiment or `git switch feature/iteration3` for both iterations, then run:
+
+```sh
+.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Open http://localhost:8000. These are local branches with module/test/integration
+commits; nothing was pushed. Metric output remains unavailable until measured
+calibration. Still unvalidated: real selected-person webcam/recorded occlusion
+recovery, held-out physical range accuracy, hidden-person position, physical
+route execution, Docker runtime, and browser behavior with real enrolled people.
+Synthetic browser controls pass; that does not establish those physical results.

@@ -60,10 +60,10 @@ enrollment, stationarity, JPEG/reference, stop, and episode-download endpoints.
 | `peekabot.recovery.identity_bridge.IdentityRecoveryBridge(controller, verifier, log)` | External controller, actual verifier, shared EpisodeLog | Adapter with selected TargetMemory |
 | `identity_bridge.enroll(frame, selected)` | Current operator-selected crop | VERIFY snapshot after successful enrollment |
 | `identity_bridge.update(frame, tracks, upstream_available=True)` | Increasing frames from one source; nullable tracker output | `(identity_result, accepted_track_or_None, snapshot)` |
-| `peekabot.recovery.motion_bridge.MotionObservationBridge(log, stationary=False)` | Shared log and explicit stationarity declaration | Empty observed history; prediction disabled by default |
+| `peekabot.recovery.motion_bridge.MotionObservationBridge(log, stationary=False, policy="gap_tolerant")` | Shared log and explicit stationarity declaration | Empty observed history; prediction disabled by default |
 | `motion_bridge.set_stationary(stationary)` | Operator declaration | Clear history and log the action |
 | `motion_bridge.update(frame, accepted, motion_t_ns=None)` | Accepted current observation or None; optional video time | Prediction metadata with image frame/units and nullable value |
-| `peekabot.tracker.motion.predict_motion(history, t_capture_ns)` | Oldest-first frame/timestamp/center dictionaries | MotionPrediction or None after 1.5 s/no history |
+| `peekabot.tracker.motion.predict_motion(history, t_capture_ns, policy="baseline")` | Oldest-first frame/timestamp/center dictionaries | MotionPrediction or None after 1.5 s/no history |
 | `peekabot.recovery.video.draw_prediction(bgr, prediction)` | Original-size BGR frame and pixel prediction metadata | Draw in place; reject wrong coordinate frame or image dimensions |
 | `peekabot.recovery.episode.EpisodeLog(path)` | New file path | Exclusively created system JSONL; cannot overwrite a prior trial |
 | `log.write(kind, t_capture_ns=None, frame_id=None, **payload)` | System evidence/actions; current-frame context if omitted | Flushed UUID/index/timestamp event; outcome event kinds rejected |
@@ -73,7 +73,38 @@ Motion coordinates use original-image pixels, top-left origin, x right/y down;
 velocity uses px/s. The metadata includes `coordinate_frame`, `units`, `origin`,
 `axes`, `source_id`, `image_size`, `motion_t_ns`, `stationary`, and `value`.
 `value` is null or contains `center`, `velocity_px_s`, `seconds_missing`, and
-`search_radius_px`. Image predictions never alter supplied metric scene fields.
+`search_radius_px`. Additive fields: `policy`, `reason`, `sample_count`,
+`sample_span_s`, `trail` (observed centers/timestamps), and `forecasts` (offset,
+center, heuristic radius). Future offsets plus missing time must be <=1.5 s.
+Image predictions never alter supplied metric scene fields.
+
+### Iteration 3 floor APIs (browser session)
+
+`FloorCalibration(points, image_size, camera_origin)` fits a planar mapping from
+4–32 measured `[u,v,x_m,y_m]` rows. `project(pixel)` returns metres only inside
+the measured convex footprint; otherwise None. `describe()` includes a UUID,
+image/floor hulls, supplied camera ground origin and fit RMS. RMS describes
+training consistency, not held-out accuracy. Collinear/duplicate, unstable,
+horizon-crossing or inconsistent correspondences are rejected.
+
+`SpatialSession` starts unavailable. Its browser wrapper exposes:
+
+| POST route (all include run_id + epoch) | Additional JSON fields | Behavior |
+| --- | --- | --- |
+| `/api/v1/pipeline/floor` | `points`, `image_size: [width,height]`, `camera_origin: [x_m,y_m]` | Fresh stationary frame required; replace calibration, clear obstacle/history/assumptions |
+| `/api/v1/pipeline/obstacle` | current `calibration_id`, `pixels` (1–2 pairs), unique `measurement_id` | Manual floor-contact range and optional base width; no tape truth input |
+| `/api/v1/pipeline/spatial-assumptions` | strict `feet_visible`, `assume_behind` booleans | Enable approximate bbox-bottom proxy and optional conditional shadow intersection |
+
+`pipeline.spatial` carries `available`, `reason`, `calibration`, `obstacle`,
+`feet_proxy_enabled`, `behind_assumption`, nullable `person_proxy_m`,
+`possible_region_m` and `conditional_occlusion`. Region uncertainty is heuristic,
+not a calibrated probability. Conditional output contains `consistent` (null
+when geometry is unavailable), `minimum_range_m`, `region_m` and the explicit
+assumption. It does not establish hidden-person occupancy. Camera/source/size
+changes, restart or supplied pose/arrival invalidate calibration. No floor result
+feeds identity, supervisor decisions or supplied planner target. Native baseline
+recording remains pixel-only; browser `scene_measurement` logs use offline,
+independent `scene-score` labels. See [ITERATIONS.md](ITERATIONS.md).
 
 Identity confirmation and accepted motion input are separate gates: MATCH can
 confirm identity while new-ID rebinding is pending; motion history updates

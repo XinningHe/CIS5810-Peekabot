@@ -409,6 +409,117 @@
         }
       }
     },
+    "/api/v1/pipeline/floor": {
+      "post": {
+        "summary": "Pipeline Floor",
+        "description": "Calibrate a fixed floor from measured pairs; no invented metric scale.",
+        "operationId": "pipeline_floor_api_v1_pipeline_floor_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/obstacle": {
+      "post": {
+        "summary": "Pipeline Obstacle",
+        "description": "Project manually marked floor contact under the current calibration.",
+        "operationId": "pipeline_obstacle_api_v1_pipeline_obstacle_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObstacleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/spatial-assumptions": {
+      "post": {
+        "summary": "Pipeline Assumptions",
+        "description": "Declare optional floor proxy/occlusion assumptions explicitly.",
+        "operationId": "pipeline_assumptions_api_v1_pipeline_spatial_assumptions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpatialAssumptionsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pipeline/frames/{token}.jpg": {
       "get": {
         "summary": "Pipeline Frame",
@@ -635,6 +746,59 @@
         "title": "EvidenceInput",
         "description": "Explicit upstream identity decision; no image/model score accepted."
       },
+      "FloorInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "points": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "minItems": 4,
+            "title": "Points"
+          },
+          "image_size": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Image Size"
+          },
+          "camera_origin": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Camera Origin"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "points",
+          "image_size",
+          "camera_origin"
+        ],
+        "title": "FloorInput",
+        "description": "Measured floor correspondences; never an expected obstacle distance."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -647,6 +811,51 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ObstacleInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "calibration_id": {
+            "type": "string",
+            "title": "Calibration Id"
+          },
+          "pixels": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Pixels"
+          },
+          "measurement_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Measurement Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "calibration_id",
+          "pixels",
+          "measurement_id"
+        ],
+        "title": "ObstacleInput",
+        "description": "One manual base point or two floor-contact endpoints."
       },
       "PipelineCommandInput": {
         "properties": {
@@ -726,6 +935,15 @@
             "type": "boolean",
             "title": "Stationary",
             "default": false
+          },
+          "motion_policy": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "gap_tolerant"
+            ],
+            "title": "Motion Policy",
+            "default": "gap_tolerant"
           }
         },
         "additionalProperties": false,
@@ -882,6 +1100,36 @@
         "type": "object",
         "title": "SessionInput",
         "description": "New session configuration; unspecified fields use these defaults."
+      },
+      "SpatialAssumptionsInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "feet_visible": {
+            "type": "boolean",
+            "title": "Feet Visible",
+            "default": false
+          },
+          "assume_behind": {
+            "type": "boolean",
+            "title": "Assume Behind",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id"
+        ],
+        "title": "SpatialAssumptionsInput",
+        "description": "Conditional hypotheses; not ground truth or detector output."
       },
       "StationaryInput": {
         "properties": {
