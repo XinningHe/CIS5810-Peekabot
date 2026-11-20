@@ -12,6 +12,12 @@ target in metres. Iteration 3 adds a separate calibrated floor view; it does not
 Camera localization is unavailable.
 Routes guide a human carrying the camera; the system does not control a robot.
 
+**Iteration 3 metric depth:** [Surface distance setup and evaluation](docs/recovery/DEPTH.md)
+adds the official indoor Depth Anything V2 Small model to the existing dashboard.
+It is separate from floor calibration. Forward depth needs no floor points; primary
+surface range requires matching camera intrinsics. Physical accuracy is pending.
+Use the [manual test plan](docs/recovery/DEPTH_MANUAL_TEST_PLAN.md) before publication/merge.
+
 ## Branches and capabilities
 
 | Branch | Added capability |
@@ -76,6 +82,8 @@ flowchart TD
     I --> U["Browser dashboard"]
     P --> U
     R --> U
+    F --> Z["Optional metric depth worker"]
+    Z --> U
 ```
 
 | Module | Responsibility |
@@ -84,6 +92,7 @@ flowchart TD
 | [Tracker](peekabot/tracker/byte_tracker.py) | Temporary IDs for current detections |
 | [Identity](peekabot/identity/verifier.py) | Appearance comparison, ambiguity handling, and tracker-ID rebinding |
 | [Motion](peekabot/tracker/motion.py) | Constant-velocity estimate from recent verified centers |
+| [Metric surface depth](peekabot/depth/backend.py) | Full-frame metric Z and selected ray range; optional, no planner input |
 | [Floor measurements](peekabot/recovery/floor.py) | Measured floor mapping, manual obstacle-base range/width, conditional regions |
 | [Supervisor](peekabot/state_machine/machine.py) | IDLE → VERIFY → TRACK; loss leads to COAST, PLAN, MOVE, or LOST |
 | [Recovery](peekabot/recovery/controller.py) | Supplied pose, sampled viewpoints, collision-checked routes, and arrival acknowledgments |
@@ -144,6 +153,7 @@ calibration. These checks do not establish real identity or distance accuracy.
 
 | Guide | Contents |
 | --- | --- |
+| [Metric surface distance](docs/recovery/DEPTH.md) | Model setup, intrinsics, UI, recording, scoring and CPU replay |
 | [UI and trial walkthrough](docs/recovery/USER_GUIDE.md) | Step-by-step controls, displays, and complete trial workflows |
 | [Iteration comparison and calibration](docs/recovery/ITERATIONS.md) | Policies, measured floor setup, independent range labels and scoring |
 | [Setup and native playback](docs/recovery/IDENTITY_MOTION_STARTUP.md) | Environment, weights, commands, and controls |

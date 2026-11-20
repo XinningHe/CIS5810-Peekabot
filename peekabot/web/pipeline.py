@@ -139,11 +139,15 @@ class PipelineSession:
         episode_dir="episodes",
         clock=time.perf_counter,
         selection_ttl=3.0,
+        depth_factory=None,
     ):
         """Allow explicit runtime injection for synthetic tests, never HTTP users."""
         self.runtime_factory, self.episode_dir = runtime_factory, Path(episode_dir)
         self.clock, self.selection_ttl = clock, selection_ttl
         self._control, self._view_lock, self._lifecycle = RLock(), Lock(), Lock()
+        self._depth = None
+        self.depth_factory = depth_factory
+        self._last_depth_logged = None
         self._thread = None
         self._stop = Event()
         self.engaged = False
@@ -156,7 +160,10 @@ class PipelineSession:
     @property
     def alive(self):
         """A stopping worker still owns its camera; refuse another Start."""
-        return self._thread is not None and self._thread.is_alive()
+        return bool(
+            (self._thread is not None and self._thread.is_alive())
+            or (self._depth is not None and self._depth.alive)
+        )
 
     def start(self, config):
         """Start asynchronously and return STARTING without blocking on model loads."""
@@ -171,6 +178,8 @@ class PipelineSession:
             next_run = str(uuid4())
             next_log = EpisodeLog(self.episode_dir / f"browser-{next_run}.system.jsonl")
             with self._control:
+                self._depth = None
+                self._last_depth_logged = None
                 self.config = config
                 self.run_id, self.epoch = next_run, str(uuid4())
                 self._stop = Event()
@@ -230,6 +239,18 @@ class PipelineSession:
     def _publish(self, **updates):
         """Caller holds control lock; publish a detached JSON-safe view atomically."""
         state = self.controller.snapshot()
+        if self._depth is not None:
+            depth_view = self._depth.snapshot()
+            updates["depth"] = depth_view
+            measurement = depth_view.get("measurement")
+            key = (
+                (measurement["frame_id"], measurement["selection_id"])
+                if measurement
+                else None
+            )
+            if key and key != self._last_depth_logged and not self.log.file.closed:
+                self.log.write("depth_result", **measurement)
+                self._last_depth_logged = key
         with self._view_lock:
             pipeline = {
                 **self._view.get("pipeline", {}),
@@ -246,6 +267,14 @@ class PipelineSession:
         with self._view_lock:
             view = deepcopy(self._view)
         info = view.get("pipeline", {})
+        if self._depth is not None:
+            info["depth"] = self._depth.snapshot()
+            if (
+                info.get("status") in ("stopped", "ended", "error")
+                and self._depth.alive
+                and info["depth"]["status"] == "stopping"
+            ):
+                info["status"] = "stopping"
         if "captured_at" in info:
             info["frame_age_s"] = max(0.0, self.clock() - info["captured_at"])
         # This is a display freshness flag, not a manufactured verifier result.
@@ -313,6 +342,20 @@ class PipelineSession:
                 # Detection/tracking do not mutate identity or recovery. Keep
                 # their expensive work outside the control lock so the live
                 # watchdog and status/Stop requests remain responsive.
+                depth_worker = self._depth
+                if depth_worker is not None:
+                    from peekabot.depth.contracts import Frame as DepthFrame
+
+                    depth_worker.submit(
+                        DepthFrame(
+                            self.run_id,
+                            frame.source_id,
+                            index,
+                            stamp,
+                            depth_worker.camera_key,
+                            frame.rgb,
+                        )
+                    )
                 result, tracks = runtime.observations(frame)
                 with self._control:
                     if self._stop.is_set():
@@ -405,6 +448,8 @@ class PipelineSession:
         except Exception as exc:
             terminal, error = "error", f"{type(exc).__name__}: {exc}"
         finally:
+            if self._depth is not None:
+                self._depth.stop(timeout=0)
             with self._control:
                 if self.runtime is not None:
                     try:
@@ -439,16 +484,23 @@ class PipelineSession:
 
     def stop(self, run_id=None, epoch=None, timeout=5.0):
         """Request shutdown, bounded join; a blocked worker remains STOPPING."""
+        began = time.perf_counter()
         with self._lifecycle:
             if run_id is not None:
                 self._guard_tokens(run_id, epoch)
             self._stop.set()
+            if self._depth is not None:
+                self._depth.stop(timeout=0)
             # Never wait for the inference lock before setting the stop event.
             with self._view_lock:
                 if self.alive:
                     self._view["pipeline"]["status"] = "stopping"
             if self._thread is not None:
                 self._thread.join(timeout)
+            if self._depth is not None:
+                self._depth.stop(
+                    timeout=max(0.0, timeout - (time.perf_counter() - began))
+                )
         return self.snapshot()
 
     def detach(self):
@@ -674,3 +726,144 @@ class PipelineSession:
             )
             self._publish(spatial=self.spatial.view())
             return self.snapshot()
+
+    def configure_depth(
+        self,
+        run_id,
+        epoch,
+        enabled,
+        source,
+        checkpoint,
+        device,
+        camera_path,
+        camera_key,
+        max_age_s,
+        input_size,
+    ):
+        """Start/disable optional depth worker; backend/calibration load runs off HTTP.
+
+        Requires the current running capture, never target enrollment or floor
+        calibration. Refuse overlapping workers even after a bounded disable.
+        Camera key is explicit recording/hardware identity, not inferred geometry.
+        """
+        from peekabot.depth.backend import MetricBackend
+        from peekabot.depth.contracts import Camera
+        from peekabot.depth.worker import DepthWorker
+
+        with self._control:
+            self._guard_running(run_id, epoch)
+            if not enabled:
+                if self._depth is not None:
+                    self._depth.stop(timeout=0)
+            else:
+                if self._depth is not None and self._depth.alive:
+                    raise ValueError(
+                        "Depth worker already active/stopping; wait before enabling"
+                    )
+                key = camera_key or (
+                    f"webcam:{self.config.camera}"
+                    if self.config.source == "webcam"
+                    else "video:" + str(Path(self.config.video_path).resolve())
+                )
+                # JSON loading is small; expensive model construction is deferred.
+                camera = Camera.load(camera_path) if camera_path else None
+                if camera and camera.camera_key != key:
+                    raise ValueError(
+                        "Calibration camera identity does not match declared source"
+                    )
+                factory = self.depth_factory or (
+                    lambda: MetricBackend(source, checkpoint, device, input_size)
+                )
+                self._depth = DepthWorker(self.run_id, key, factory, camera, max_age_s)
+                self._last_depth_logged = None
+                self._depth.start()
+            self.log.write(
+                "operator_action",
+                action="depth_enabled",
+                calibration=asdict(self._depth.camera)
+                if self._depth is not None and self._depth.camera is not None
+                else None,
+                enabled=enabled,
+                source=source,
+                checkpoint=checkpoint,
+                device=device,
+                camera_path=camera_path,
+                camera_key=camera_key,
+                max_age_s=max_age_s,
+                input_size=input_size,
+            )
+            self._publish()
+            return self.snapshot()
+
+    def select_depth(self, run_id, epoch, frame_token, pixel, radius):
+        """Bind a raw fixed-screen patch to a fresh exact displayed frame.
+
+        Old-frame results cannot satisfy a new selection. The point is not
+        tracked as an object; changing source/resolution clears it automatically.
+        """
+        with self._control:
+            self._guard_running(run_id, epoch)
+            item = self._frames.get(frame_token)
+            if item is None or self.clock() - item["captured_at"] > self.selection_ttl:
+                raise ValueError("Displayed frame expired; select again")
+            if self._depth is None:
+                raise ValueError("Enable depth first")
+            selection_id = self._depth.select(pixel, item["frame"].frame_id, radius)
+            self.log.write(
+                "operator_action",
+                action="select_depth_surface",
+                selection_id=selection_id,
+                pixel=pixel,
+                frame_id=item["frame"].frame_id,
+            )
+            self._publish()
+            return self.snapshot()
+
+    def depth_image(self, run_id, frame_id, selection_id):
+        """Return exact source-image JPEG for a depth result, never substitute frames."""
+        import cv2
+
+        with self._control:
+            if run_id != self.run_id or self._depth is None:
+                raise ValueError("Depth run changed")
+            rgb = self._depth.image(frame_id, selection_id)
+        ok, data = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+        if not ok:
+            raise ValueError("Depth image encoding failed")
+        return data.tobytes()
+
+    def record_depth(self, run_id, epoch, placement_id):
+        """Save one attempted surface sample with exact RGB/raw depth and system metadata.
+
+        Rejected measurements remain explicit. Independent ground truth is never
+        accepted here. Output files are local under ignored depth_runs/<run_id>.
+        """
+        with self._control:
+            self._guard_running(run_id, epoch)
+            if self._depth is None:
+                raise ValueError("Enable depth first")
+            value = self._depth.record(Path("depth_runs") / self.run_id, placement_id)
+            self.log.write("depth_measurement", **value)
+            self._publish(
+                last_depth_record=dict(
+                    sample_id=value["sample_id"],
+                    placement_id=placement_id,
+                    folder="depth_runs/" + self.run_id,
+                )
+            )
+            return self.snapshot()
+
+    def depth_data(self, run_id):
+        """Read a complete flushed attempted-sample JSONL snapshot for export.
+
+        Serialize with recording so a growing file cannot break HTTP content
+        length or expose a partially appended JSON record. Old runs are refused.
+        No camera/model inference or evidence update occurs.
+        """
+        with self._control:
+            if run_id != self.run_id:
+                raise ValueError("Depth run changed")
+            path = Path("depth_runs") / self.run_id / "measurements.jsonl"
+            if not path.is_file():
+                raise ValueError("No depth samples recorded")
+            return path.read_bytes()

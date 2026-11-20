@@ -149,6 +149,36 @@ class SpatialAssumptionsInput(PipelineCommandInput):
     assume_behind: StrictBool = False
 
 
+class DepthInput(PipelineCommandInput):
+    """Optional full-frame metric model configuration; no truth or floor inputs."""
+
+    enabled: StrictBool
+    source: str = Field(default=".depth-models/source", max_length=4096)
+    checkpoint: str = Field(
+        default=".depth-models/depth_anything_v2_metric_hypersim_vits.pth",
+        max_length=4096,
+    )
+    device: Literal["cpu", "mps", "cuda"] = "cpu"
+    camera_path: str = Field(default="", max_length=4096)
+    camera_key: str = Field(default="", max_length=256)
+    max_age_s: float = Field(default=2.0, ge=0.1, le=10)
+    input_size: int = Field(default=518, ge=140, le=1036)
+
+
+class DepthSelectionInput(PipelineCommandInput):
+    """Exact raw displayed-frame point; fixed-screen semantics, not tracking."""
+
+    frame_token: str
+    pixel: list[float] = Field(min_length=2, max_length=2)
+    radius: int = Field(default=5, ge=1, le=15)
+
+
+class DepthRecordInput(PipelineCommandInput):
+    """Independent placement ID for an attempted sample; no truth accepted."""
+
+    placement_id: str = Field(min_length=1, max_length=128)
+
+
 def create_app(
     controller: RecoveryController | None = None,
     run_clock: bool = True,
@@ -450,6 +480,43 @@ def create_app(
                 "Cache-Control": "no-store",
                 "Content-Disposition": f'attachment; filename="{filename}"',
             },
+        )
+
+    @app.post("/api/v1/pipeline/depth")
+    def configure_depth(body: DepthInput):
+        """Enable/disable asynchronous metric depth; returns live status or 409."""
+        fields = body.model_dump()
+        return pipeline_call(lambda: live.configure_depth(**fields))
+
+    @app.post("/api/v1/pipeline/depth/select")
+    def select_depth(body: DepthSelectionInput):
+        """Select a fixed raw-screen point on a fresh frame; 409 on stale source."""
+        return pipeline_call(lambda: live.select_depth(**body.model_dump()))
+
+    @app.post("/api/v1/pipeline/depth/record")
+    def record_depth(body: DepthRecordInput):
+        """Record attempted sample and artifacts; independent labels stay separate."""
+        return pipeline_call(lambda: live.record_depth(**body.model_dump()))
+
+    @app.get("/api/v1/pipeline/depth/export")
+    def export_depth(run_id: str):
+        """Download current run's attempted sample JSONL; raw artifacts stay local."""
+        data = pipeline_call(lambda: live.depth_data(run_id))
+        return Response(
+            data,
+            media_type="application/x-ndjson",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'attachment; filename="measurements.jsonl"',
+            },
+        )
+
+    @app.get("/api/v1/pipeline/depth/frame.jpg")
+    def depth_frame(run_id: str, frame_id: int, selection_id: str):
+        """Exact source image for range metadata; reject old run/frame/selection."""
+        data = pipeline_call(lambda: live.depth_image(run_id, frame_id, selection_id))
+        return Response(
+            data, media_type="image/jpeg", headers={"Cache-Control": "no-store"}
         )
 
     return app

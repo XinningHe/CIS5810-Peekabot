@@ -155,3 +155,8 @@ summary {
     align-items: flex-start;
   }
 }
+
+.depth-panel { grid-column: 1/-1; }
+#depth-range { font-size: 26px; color: #e7edf5; margin-bottom: 4px; }
+#depth-frame { max-width: 680px; display: block; }
+#depth-error { color: #ffae9d; }

@@ -58,6 +58,16 @@ the example's supplied world target, not the moving person's pixel prediction.
 Similarity scores are not probabilities. System TRACK/MATCH is a decision;
 independent review establishes whether the person is correct.
 
+## Visible-surface distance (local metric-depth work)
+
+In **Surface distance**, enable the metric model, choose **Select surface**, then
+click an interior surface point in live video. No target enrollment, stationary
+motion declaration or floor calibration is required. The sampled patch appears on
+its exact source frame. Surface range needs matching intrinsic calibration;
+forward depth can be displayed without it. Stale values disappear. Record attempted
+samples with placement IDs, then export JSONL and label independent tape truth.
+See [depth setup and evaluation](DEPTH.md) for definitions, commands and limitations.
+
 ## Calibrated floor measurements (iteration 3)
 
 1. Fix the camera and declare **Camera stationary**. Open **Calibrate and mark an obstacle**.

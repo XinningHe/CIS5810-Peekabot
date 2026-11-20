@@ -66,6 +66,7 @@ function drawPipelineFrame(image, frame, epoch) {
 /** Metadata is shown even while a slow/expired JPEG is being retried. */
 function renderPipeline(data) {
   const p = data.pipeline;
+  if (typeof renderDepth === "function") renderDepth(data);
   if (typeof renderSpatial === "function") renderSpatial(data);
   const running = p?.status === "running";
   const occupied = p && ["starting", "running", "stopping"].includes(p.status);
@@ -180,6 +181,7 @@ element("video").onclick = event => {
   const shown = displayedPipelineFrame;
   if (!shown || shown.frame_stale || shown.run_id !== current.pipeline?.run_id || shown.epoch !== current.epoch) return;
   const canvas = element("video"), rect = canvas.getBoundingClientRect();
+  if (typeof handleDepthClick === "function" && handleDepthClick(event, shown, canvas, rect)) return;
   if (typeof handleSpatialClick === "function" && handleSpatialClick(event, shown, canvas, rect)) return;
   const x = (event.clientX - rect.left) * canvas.width / rect.width;
   const y = (event.clientY - rect.top) * canvas.height / rect.height;

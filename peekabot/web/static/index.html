@@ -71,6 +71,27 @@
           <p>Human outcome labels remain in a separate annotation file.</p>
         </div>
       </section>
+      <section class="panel depth-panel">
+        <div class="panelhead"><div><small>VISIBLE SURFACE · MONOCULAR METRIC MODEL</small><h2>Surface distance</h2></div><span id="depth-status" class="badge">DISABLED</span></div>
+        <p id="depth-range">Surface range: unavailable</p>
+        <p id="depth-forward">Forward depth: unavailable</p>
+        <p id="depth-quality">Enable depth, choose Select surface, then click an interior point in the live video.</p>
+        <div class="buttons"><button id="depth-enable" disabled>Enable depth</button><button id="depth-disable" disabled>Disable depth</button><button id="depth-select" disabled>Select surface</button></div>
+        <p id="depth-click-mode">Normal video clicks enroll a person.</p>
+        <canvas id="depth-frame" width="640" height="360" hidden aria-label="Exact source frame for surface measurement and sampled patch"></canvas>
+        <p>Orange outline: sampled patch on the exact source frame. A fixed screen point is not object tracking. Keep the patch inside one visible surface; reselect when the scene moves. Model quality is not calibrated confidence.</p>
+        <details><summary>Depth model and camera settings</summary>
+          <label>Official metric source checkout<input id="depth-source" value=".depth-models/source" /></label>
+          <label>Indoor Small metric checkpoint<input id="depth-checkpoint" value=".depth-models/depth_anything_v2_metric_hypersim_vits.pth" /></label>
+          <label>Depth device<select id="depth-device"><option value="cpu">CPU</option><option value="mps">Apple MPS (requires device validation)</option><option value="cuda">CUDA</option></select></label>
+          <label>Intrinsic calibration JSON (optional for forward depth)<input id="depth-camera" placeholder="camera_calibrations/webcam0.json" /></label>
+          <label>Camera identity (required for replaying a calibrated camera)<input id="depth-camera-key" placeholder="Default webcam:0 or recording identity" /></label>
+          <p>No floor calibration or obstacle truth is used. Without matching intrinsics, surface range stays unavailable. Forward depth is a model estimate, not a validated distance.</p>
+        </details>
+        <label>Placement ID<input id="depth-placement" placeholder="Same physical placement uses the same ID across frames" maxlength="128" /></label>
+        <div class="buttons"><button id="depth-record" disabled>Record attempted measurement</button><a id="depth-export" hidden>Export measurements JSONL</a></div>
+        <p id="depth-recorded"></p><p id="depth-error" role="alert"></p>
+      </section>
       <section class="panel spatial-panel">
         <div class="panelhead"><div><small>ITERATION 3</small><h2>Calibrated floor view</h2></div><span id="spatial-status" class="badge">UNCALIBRATED</span></div>
         <p id="spatial-summary">Metric estimates unavailable. Keep the camera fixed and calibrate measured floor points first.</p>
@@ -160,5 +181,6 @@
     <script src="/assets/map.js"></script>
     <script src="/assets/pipeline.js"></script>
     <script src="/assets/spatial.js"></script>
+    <script src="/assets/depth.js"></script>
   </body>
 </html>

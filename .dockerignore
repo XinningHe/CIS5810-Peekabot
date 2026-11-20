@@ -20,3 +20,6 @@ node_modules
 build
 dist
 validation
+.depth-models
+depth_runs
+camera_calibrations

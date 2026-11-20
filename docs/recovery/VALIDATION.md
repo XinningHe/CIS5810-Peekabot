@@ -3,6 +3,21 @@
 This page separates reported branch checks from task performance. Test counts
 describe snapshots, not a benchmark or a guarantee about a different environment.
 
+## Iteration 3 metric-depth validation
+
+Software checks: **236 passed**, three default opt-in skips, existing TestClient
+warning. The actual metric checkpoint/real-photo smoke and two actual Chromium
+checks passed separately. Injected tests do not establish physical accuracy.
+A real-photo depth worker also completed inference and bounded shutdown.
+
+The real webcam produced a 1920×1080 depth result, but it was stale at about
+2.91 s and its numbers were hidden. No intrinsics or independent tape labels
+were supplied. The 90-frame CPU replay measured substantial contention and
+missed the 2 s p95 freshness budget. MPS was unavailable; Docker daemon was
+not running. Physical range accuracy, calibrated real-camera UI, selected-person
+combined performance and Docker replay remain unvalidated. See the
+[full evidence, commands and limits](DEPTH.md).
+
 ## Latest reported checks
 
 The iteration branches report the following implementation checks:

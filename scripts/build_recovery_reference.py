@@ -56,6 +56,7 @@ def main() -> None:
         + sorted((ROOT / "peekabot/web").glob("*.py"))
         + sorted((ROOT / "peekabot/identity").glob("*.py"))
         + sorted((ROOT / "peekabot/tracker").glob("*.py"))
+        + sorted((ROOT / "peekabot/depth").glob("*.py"))
     )
     paths += [ROOT / "examples/run_recovery_tracking_webcam.py"]
     for path in paths:

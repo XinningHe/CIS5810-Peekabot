@@ -201,3 +201,12 @@ Candidate rejection reasons: occupied_or_outside, occluded, unreachable, over_bu
 | examples/run_recovery_tracking_webcam.py | --url, --camera, --scene, --detector-config → local video + REST evidence/map updates |
 
 Browser select/reset/apply/map/ack handlers translate operator intent into the REST inputs above. The built-in occlusion shortcut supplies (2,0.5) for the default map only. For custom maps use measured click coordinates. JavaScript does not run inference; the server-owned worker does. Polling never adds evidence. The native webcam client resets the shared session on startup; use one acquisition client at a time.
+
+## Local monocular metric-depth APIs
+
+The optional `peekabot.depth` package and `/api/v1/pipeline/depth*` routes operate
+independently of person enrollment, floor calibration and the motion predictor.
+See [surface-distance contracts, requests, examples and error semantics](DEPTH.md#rest-contract).
+The generated reference includes Camera/Frame/DepthResult, SurfaceMeasurement,
+backend, worker and scorer signatures. Surface range requires matching intrinsics;
+forward Z alone is not ray range. No depth result updates the supplied planner.

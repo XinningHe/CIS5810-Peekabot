@@ -135,3 +135,14 @@ One local operator and one Uvicorn worker share in-memory state. REST writes and
 Core geometry/planning/supervisor use the Python standard library. The repository retains NumPy/PyYAML for detector contracts. FastAPI/Pydantic supply typed REST boundaries, Uvicorn serves ASGI, and vanilla canvas/fetch displays the map. The optional YOLO/OpenCV native client keeps the repository's existing model dependencies. No Astra or paid API is called.
 
 See [API.md](API.md) for every public interface and [API_REFERENCE.md](API_REFERENCE.md) for generated signatures including internal helpers. See [VALIDATION.md](VALIDATION.md) for what actually ran and what remains unverified.
+
+## Local metric-depth path
+
+The existing capture owner also offers owned RGB to an optional depth worker.
+One backend loads the pinned indoor metric model; one pending slot replaces old
+work. Aligned raw axis-Z is sampled only after full-frame inference. Matching
+intrinsics enable ray range; they do not require floor or obstacle truth.
+A separate exact-frame preview and metadata/API/log path expose the result.
+Nothing feeds identity, motion history or the supplied-map planner. Ground truth
+enters only offline scoring. [Depth architecture and workflow](DEPTH.md) documents
+array ownership, locks, generation/freshness guards and the CPU performance limit.
