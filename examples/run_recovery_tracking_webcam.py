@@ -2,7 +2,7 @@
 
 Run the map service first. Installs with .[yolo,video]; no webcam passthrough
 into Docker is needed. 'v' is explicit operator approval, not learned ReID.
-No physical webcam or real model execution was available in authoring QA.
+This legacy approval client has not been validated for physical recovery.
 """
 
 import argparse

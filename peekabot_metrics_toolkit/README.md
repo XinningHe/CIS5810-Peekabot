@@ -2,20 +2,23 @@
 
 This toolkit launches your **existing native video pipeline**, saves the exact raw frames that it processes, helps you review independent ground truth, and maintains trial/group CSV reports. It does not change detection, identity verification, motion prediction or planning algorithms. It does add recording overhead, so use the same instrumentation for every comparison.
 
-Source interfaces inspected: `feature/identity-motion-recovery`, commit `8c0531c235be1f9b3c5f906ae384eea00b31c324`, on 14 November 2026. This is the native `peekabot.recovery.video.run(args, log)` entry point; it does not attach to an already running browser session. Stop the existing camera client before launching this recorder. Use an equivalent checkout containing that interface.
-
 ## Quick start
 
-The toolkit is now included in the repository on **`feature/identity-motion-recovery`**.
-For a new checkout (the default `main` branch does not yet contain this integration):
+The recorder uses the native pipeline, not a running browser session. Stop the
+browser camera before recording. For the current feature set, clone:
 
 ```sh
-git clone --branch feature/identity-motion-recovery https://github.com/XinningHe/CIS5810-Peekabot.git
+git clone --branch feature/iteration3 https://github.com/XinningHe/CIS5810-Peekabot.git
 ```
 
 ```sh
 cd CIS5810-Peekabot
 ```
+
+Use `feature/iteration2` for motion-only development or
+`feature/identity-motion-recovery` for the original integrated baseline. Neither
+iteration is merged into `main`. `--motion-policy` selects the fit on iteration
+branches; `--policy` is a report label.
 
 Use Python 3.11 with OpenCV, torch, torchreid, and the repository's detector/identity
 extras. Follow the [repository setup and model instructions](../README.md#run-it)
@@ -165,12 +168,26 @@ This freezes each recorded anchor position/velocity, extrapolates to the closest
 Iteration 2 adds FDE (endpoint error), ADE (mean error over independently boxed
 future samples), corresponding hold-last errors, labeled-point counts and eligible
 pair fraction. Both methods use identical anchors/endpoints. Eligibility is counted
-before checking prediction availability. Actual horizon plus anchor missing time
-must remain <=1.5 seconds. Compare paired rows on `anchor_frame`, `target_frame`
-and requested horizon across policies; different coverage must not silently change
-the comparison set. ADE uses labeled samples, not an inferred continuous trajectory.
+before checking prediction availability. Actual evaluated horizon plus anchor
+missing time must remain within 1.5 s. Compare paired rows on `anchor_frame`,
+`target_frame` and requested horizon across policies; different coverage must not
+silently change the comparison set. ADE uses labeled samples, not an inferred
+continuous ground-truth trajectory.
 
 This is a synthetic-withholding diagnostic of the current constant-velocity predictor. It does not rerun the whole pipeline with actual missing frames, does not prove real hidden-motion accuracy, and is not a LaSOT/CVPR benchmark score. Diagonal-normalized centre error is a custom diagnostic, not the standard normalized-precision curve. Forecast pairs from one clip are correlated; do not treat each pair as an independent experimental trial.
+
+## Iteration 3 floor-range evaluation
+
+`scene-score` evaluates manual calibrated floor measurements from the **browser**
+log against separate held-out tape labels. The native recorder above remains
+pixel-only; it does not collect browser calibration. Follow the
+[calibration, label schema and exact command](../docs/recovery/ITERATIONS.md#score-the-held-out-obstacle-range).
+Outputs are per-measurement signed/absolute range and optional base-width errors,
+plus counts/MAE/RMSE in metres. No valid calibration means no measurement to score.
+Repeated IDs, label/episode/calibration mismatches and obvious calibration-point
+reuse are rejected. Labels must declare an independent source; the program
+cannot establish that a human's measurement was independent. These scores do not
+establish hidden-person depth, obstacle height, physical travel or confidence calibration.
 
 ## Initial recording protocol
 
@@ -178,7 +195,7 @@ Record three repeats for each condition: `continuous`, `short_occlusion`, `long_
 
 `--policy` names a report group only. Iteration 2 adds actual algorithm selection
 with `--motion-policy baseline` or `--motion-policy gap_tolerant` (default).
-Use distinct labels and preserve matching source/enrollment/independent labels.
+Use distinct report labels and preserve matching source/enrollment/labels.
 
 Useful durations: a few seconds of stable visible tracking before each loss, the designed occlusion, and a few seconds after successful return. Do not change thresholds between baseline repeats. Use a distinct `--policy` name after implementing a new method. Replay can compare passive perception, while camera-action benefits require fresh matched live trials.
 
@@ -192,9 +209,9 @@ Run the included tests with:
 python3 -m unittest discover -s peekabot_metrics_toolkit/tests -v
 ```
 
-The delivered 18 tests were verified before integration. Version **1.0.1** now
-originally had **26 standard-library tests plus one optional native/codec integration test**.
-Current iteration gates are in [ITERATIONS.md](../docs/recovery/ITERATIONS.md).
+The original toolkit had 26 standard-library tests and one optional native/codec
+integration test. Iterations add horizon/coverage regressions and scene-scoring cases.
+Current iteration checks are recorded in [ITERATIONS.md](../docs/recovery/ITERATIONS.md).
 They cover replay clocks, current evidence versus stale TRACK, recovery/return
 and false confirmations, censoring, incomplete/sampled/second-loss review,
 forecast validation, missing enrollment, blank logs, environment/settings fingerprints, import-path

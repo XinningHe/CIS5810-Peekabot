@@ -1,188 +1,109 @@
-# Identity, motion, and recovery integration
+# Setup and native playback
 
-## Browser startup (recommended)
+Run commands from the repository root. The browser and native client use the
+same identity and recovery modules but own separate sessions. Start only one
+camera client at a time.
 
-The real pipeline is now integrated into the browser. Start the server with
-`.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1`,
-open http://localhost:8000, click Start real pipeline, and click a current person
-box to enroll. Video, identity/reference, prediction, supervisor, supplied map,
-and episode log share one backend session. See [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md)
-for the complete browser contract and current validation. The native CLI below
-remains a standalone alternative; do not run both camera clients together.
+## Inference environment
 
-## Source inspection
-
-`git fetch origin` refreshed the remote references without changing branches.
-Neither identity verification nor motion prediction was initially in the
-working tree. Integrated the actual source and tests from:
-
-| Module | Remote branch | Latest inspected commit |
-| --- | --- | --- |
-| Requested identity work (Git author XinningHe) | origin/feature/identity-verification | 1343c261458b0b484ed44eb76685f5888c429b53 |
-| Colin's predictor | origin/colin/motion-prediction | 10be0ba161bf661dab4ae6a6951b1dd88a158965 |
-
-No missing module was recreated. The original predictor fit is retained as
-`baseline`; iteration 2 adds the default bridge policy `gap_tolerant`.
-The identity source has one compatibility adjustment: explicit CPU device
-resolution returns before importing torch. Actual OSNet extraction still
-requires torch and torchreid. This lets the upstream injected-extractor CPU
-tests run without installing torch in the lightweight test environment.
-The compatible TargetMemory changes retain its legacy methods.
-
-## Actual interfaces and connections
-
-1. `PersonTracker.update(DetectionFrameResult)` returns current observation
-   dictionaries or `None` when upstream is unavailable. `IdentityFrame` wraps
-   the same original RGB image, frame ID, source ID, and capture timestamp.
-   `IdentityVerifier.enroll(frame, selected_track)` creates the selected UID;
-   `verify(frame, tracks, upstream_available=...)` returns `IdentityFrameResult`.
-   `target_confirmed` is true for MATCH. MISMATCH, ambiguity, and no candidates
-   are unconfirmed; unavailable/error/stale results advance the recovery
-   watchdog without manufacturing a negative detection. Duplicate frames and
-   source changes are rejected at the bridge. The recovery supervisor receives
-   verifier evidence, never a detector confidence or same-ID approval proxy.
-2. Identity-accepted observations update `TargetMemory.update_verified` only
-   on the verifier's approved binding. A new tracker ID cannot update motion
-   history while rebinding is pending. `predict_motion(history, t_capture_ns)`
-   consumes dictionaries containing frame ID, timestamp, and center. Its
-   `MotionPrediction` contains center, velocity_px_s, seconds_missing, and
-   search_radius_px. `baseline` fits consecutive observations over 0.5 seconds;
-   `gap_tolerant` fits up to 1 second with timestamp gaps no larger than 0.3 s.
-   Both expire after 1.5 seconds, including additive future forecast offsets.
-   Predictions never become new observations.
-3. `draw_prediction` draws directly on the unscaled original video. Metadata
-   explicitly identifies original-image pixels, top-left origin, x right,
-   y down, image dimensions, source, and timebase. The overlay rejects a
-   dimension mismatch. Predictions outside the image retain their numeric
-   value; rendering does not clamp or convert them into map positions.
-
-The native video client owns its own external-mode RecoveryController, verifier,
-predictor adapter, and log. The browser now has an equivalent shared session
-using these same bridges; it displays its own worker's video/predictions and
-controller state. It does not attach to a separately running native client.
-The older operator-approval example remains a separate legacy entry point.
-
-Prediction requires an explicitly declared stationary camera. Default is off.
-Press `m` before moving the camera; press `s` only once it is stationary again.
-Both operations clear the motion history. A waypoint acknowledgment also
-disables prediction and clears history. Camera stationarity is an operator
-declaration, not estimated visual odometry.
-
-## Startup in this working tree
-
-**Local setup example:** run from `/Users/viru/Desktop/CIS5810-Peekabot`. `.venv` is the Python 3.13
-web/test/video environment. `.venv-runtime` is Python 3.11, created using
-`/usr/local/Caskroom/miniconda/base/envs/cis5810-p7/bin/python -m venv --system-site-packages .venv-runtime`.
-It inherits torch 2.2.2, torchvision 0.17.2, NumPy 1.26.4, and OpenCV 4.11.0.
-The optional yolo/video/identity/web/test dependencies were installed into it.
-It is a local runtime environment, not a portable locked environment.
-
-Installed Torchreid using the identity branch's exact source revision:
+Use Python 3.11. The versions below match the previously exercised CPU setup;
+a fresh, standalone installation of this complete recipe still needs verification.
+The original runtime inherited packages from an existing environment.
 
 ```sh
-.venv-runtime/bin/python -m pip install -e '.[yolo,video,identity,web,test]'
+python3.11 -m venv .venv-runtime
+.venv-runtime/bin/python -m pip install wheel 'numpy==1.26.4' 'torch==2.2.2' 'torchvision==0.17.2' 'opencv-python>=4.11,<4.12' -e '.[yolo,video,identity,web,test]'
 .venv-runtime/bin/python -m pip install --no-deps --no-build-isolation 'git+https://github.com/KaiyangZhou/deep-person-reid.git@f8cd150fdf77e8d9e1ed143b7f308c2c609ded50'
+.venv-runtime/bin/python -m pip check
 ```
 
-The OSNet checkpoint is already downloaded to
-`.venv-runtime/models/osnet_x0_25_msmt17.pth`. Its verified SHA-256 is
-`cf55163d78fc44c62c82f85ab62d39f10438679b5abe8c698ae08cfa84aa6e18`.
-YOLO's configured `yolo11n.pt` was downloaded to the repository root and is
-ignored by Git. Both inference backends are real; there is no fake-backend
-option in this client. Source/config/model metadata are included in the log.
+Keep these constraints in the same install command so resolving extras cannot
+silently replace the documented NumPy/OpenCV combination.
 
-Interactive webcam startup (choose a fresh log filename for every trial):
+Torchreid is installed separately from its pinned source revision. The identity
+extra supplies its prerequisites. Dependency ranges are not a lock for the full
+inference runtime; inspect resolver conflicts before using the environment.
+
+Download the OSNet checkpoint:
+
+```sh
+mkdir -p .venv-runtime/models
+curl -L --fail --output .venv-runtime/models/osnet_x0_25_msmt17.pth 'https://huggingface.co/kaiyangzhou/osnet/resolve/main/osnet_x0_25_msmt17_combineall_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip_jitter.pth'
+shasum -a 256 .venv-runtime/models/osnet_x0_25_msmt17.pth
+```
+
+Expected SHA-256:
+`cf55163d78fc44c62c82f85ab62d39f10438679b5abe8c698ae08cfa84aa6e18`.
+
+Download YOLO weights before metrics recording:
+
+```sh
+.venv-runtime/bin/python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')"
+```
+
+Allow camera access for Terminal or VS Code in macOS **Privacy & Security → Camera**.
+CPU is the documented starting device; automatic MPS selection previously failed
+in torchvision NMS. The web/test-only environment cannot run real inference.
+
+## Browser
+
+```sh
+.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Open http://localhost:8000. Start the real pipeline, click a person box, and
+declare the camera stationary only when it is fixed.
+[UI and trial walkthrough](USER_GUIDE.md) explains normal operation;
+[browser controls and HTTP fields](BROWSER_UI_INTEGRATION.md) describe the session.
+
+## Native webcam
+
+Choose a new log filename for every run:
 
 ```sh
 .venv-runtime/bin/python -m peekabot.recovery.video --camera 0 --device cpu --scene configs/recovery_demo.json --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --episode-log episodes/webcam-001.system.jsonl --stationary-camera
 ```
 
-Click a current person box to enroll that person. `q` quits. Space acknowledges
-the current waypoint only after the operator has physically reached it. No
-robot control is executed. Do not declare stationarity while moving.
-Without `--stationary-camera`, predictions remain disabled until `s`.
-Use CPU here: automatic MPS selection failed on torchvision NMS on this machine.
+| Control | Action |
+| --- | --- |
+| Click person box | Enroll target appearance |
+| `m` | Declare camera moving; clear motion history |
+| `s` | Declare camera stationary; clear motion history |
+| Space | Acknowledge the current waypoint after physical arrival; disable prediction |
+| `q` | Quit |
 
-The scene command above uses the existing supplied demo configuration unchanged.
-Its dimensions are not certified measurements. Use `--scene /absolute/path/to/your-measured-scene.json`
-for the actual measured map, with the same schema. The stationary world target
-and map are never replaced by image predictions. There is no validated pixel
-to world conversion, moving-target map prediction, or camera localization.
+Without `--stationary-camera`, prediction starts disabled. Replace the example
+scene with measured geometry for physical guidance; pixel predictions do not
+update its stationary world target.
 
-## Recorded video validation, when a recording exists
+## Recorded video
 
-No real recording was available; the user confirmed none exists yet. A short
-stationary-camera recording with target selection, occlusion, distractors, and
-reappearance is needed to validate real recognition and recovery. Do that
-before relying on this pipeline's physical recovery behavior.
-
-Interactive review, replacing `/absolute/path/to/recording.mp4` with the real file:
+Use constant-frame-rate footage:
 
 ```sh
-.venv-runtime/bin/python -m peekabot.recovery.video --video /absolute/path/to/recording.mp4 --device cpu --scene configs/recovery_demo.json --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --episode-log episodes/review-001.system.jsonl --stationary-camera
+.venv-runtime/bin/python -m peekabot.recovery.video --video recordings/trial.mp4 --device cpu --scene configs/recovery_demo.json --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --episode-log episodes/replay-001.system.jsonl
 ```
 
-For repeatable selection after identifying a suitable frame and track ID in
-that recording, use `--headless --select-frame 30 --select-track-id 1 --output-video episodes/replay-001.avi`
-in the same command, with a fresh episode-log path. The numbers are examples;
-the command fails explicitly if the chosen track is absent or the frame is
-beyond EOF. Output files and episode logs are never silently overwritten.
+Add `--stationary-camera` only for footage from a fixed camera. For repeatable
+headless selection, add `--headless --select-frame 30 --select-track-id 1
+--output-video episodes/replay-001.avi`. Choose the frame and ID from the actual
+recording; these sample values are not guaranteed to exist.
 
-Recorded playback uses `frame_index / FPS` as its supervisor and motion clock:
-use a constant-frame-rate recording. Detector/verifier freshness still uses
-host monotonic decode timestamps, not video times masquerading as live capture.
-Logs distinguish those timestamps. Webcam timestamps are host acquisition
-timestamps after read, not sensor-provided hardware timestamps. The configured
-freshness thresholds and identity similarity thresholds require real-video
-evaluation; synthetic tests do not calibrate them.
+Replay uses frame index/FPS for supervisor and motion timing. Freshness uses
+host monotonic decode time; live acquisition stamps are host timestamps after
+capture, not camera hardware timestamps.
 
-## Shared episode log and separate outcomes
+For recording, independent labels, and scores, use the
+[metrics toolkit](../../peekabot_metrics_toolkit/README.md).
+The simpler `scripts/annotate_recovery_episode.py` writes outcome sidecars for
+system logs; it does not produce the toolkit's frame-level labels.
 
-`peekabot-episode/1` JSONL events share an episode UUID, event index, capture
-timestamp, frame ID, and monotonic logging timestamp. They include capture
-status/tracks, full identity evidence/reasons/scores/binding, predictions and
-coordinate metadata, supervisor snapshots/transitions (including PLAN before
-synchronous planning completes), world-map plans, and operator actions.
-Raw RGB images and embeddings are not written to this metadata log.
-
-Ground-truth labels are written only by a separate annotation command, and are
-never loaded by the runtime:
+## Checks
 
 ```sh
-.venv/bin/python scripts/annotate_recovery_episode.py --system-log episodes/webcam-001.system.jsonl --annotations episodes/webcam-001.ground-truth.jsonl --start-frame 30 --end-frame 120 --outcome recovered-correct-person --annotator operator
+.venv-runtime/bin/python -m pytest
+.venv-runtime/bin/python scripts/smoke_browser_pipeline.py --camera 0 --frames 3
 ```
 
-The annotation file has its own schema and links to the episode UUID. The
-command rejects the system log as an annotation destination. System logs do
-not label their own recovery decisions as ground-truth success.
-
-## Validation and remaining blockers
-
-- Stage 1: 35 identity/bridge tests passed before connecting motion.
-- Stage 2: 4 predictor/adapter tests passed before connecting the overlay.
-- Stage 3: 8 bridge/predictor/overlay tests passed, including map invariance
-  and explicit PLAN/MOVE logging. These use explicitly synthetic fixtures and
-  the branch's FakeIdentityBackend, not simulated results in the real client.
-- Full merged lightweight suite: 150 passed before the additional annotation
-  separation test. Final runtime suite results are recorded in LOCAL_INTEGRATION.md.
-- Existing live HTTP recovery integration check passed.
-- Actual OSNet CPU warmup passed with the verified checkpoint, output dimension 512.
-- First physical acquisition probe failed OS authorization. Automatic-device
-  pipeline startup then failed on MPS NMS. The explicit CPU retry acquired
-  **three real 1920×1080 frames**, all with detector status OK; see
-  local `validation/webcam-cpu-attempt.jsonl` (ignored; not included in the commit).
-  No person was selected, so identity was
-  NOT_ENROLLED and predictions were null. This is an acquisition/inference smoke
-  check, not validated person recognition or physical recovery.
-- Real recorded-video recognition, selected-target webcam recovery, and visual
-  inspection of the standalone native window remain unvalidated. The newer
-  browser dashboard passed an actual Chromium test with a synthetic source. No recording was
-  manufactured to stand in for the missing evaluation video.
-- Map conversion/calibration remains absent; all world positions stay supplied.
-- Docker runtime remains unvalidated. Node and the new actual-Chromium
-  synthetic-source dashboard test now pass; see the browser integration guide.
-
-Rerun tests with `.venv-runtime/bin/python -m pytest`. Tests serving local HTTP
-need local socket access. Pytest uses importlib mode because upstream identity
-and detector tests have overlapping filenames. The historical gates above
-precede iteration 2; current checks are in [ITERATIONS.md](ITERATIONS.md).
+The smoke command does not enroll a target. See [Validation](VALIDATION.md) for
+what those checks establish and [Debugging](DEBUGGING.md) for failures.

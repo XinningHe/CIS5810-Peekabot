@@ -1,105 +1,138 @@
-# Iteration 2 and 3 objectives
+# Iterations: motion prediction and calibrated floor measurements
 
-Baseline: `0efafd1` on `feature/identity-motion-recovery`. That branch stays unchanged.
-Work proceeds in order; each module must pass tests through its real caller
-before the next module starts. Commits are local; no push is requested.
-
-## Iteration 2 — make motion prediction usable
-
-Branch: `feature/iteration2`.
-
-**Objective:** handle short gaps between identity-approved observations and show
-what the predictor expects next. A changing state is not evidence that a forecast
-is accurate. We will measure error rather than assume improvement.
-
-| Gate | Change | Integration check |
+| Version | Branch | Scope |
 | --- | --- | --- |
-| 2.1 | Timestamp-bounded motion fit, explicit reasons, observed trail, finite-horizon future positions | Existing motion bridge, native codec recorder and browser session tests |
-| 2.2 | Draw trail/forecast in browser and native overlay; add matched-anchor trajectory metrics | JavaScript + real browser, native recording, old scoring commands |
+| Baseline | `feature/identity-motion-recovery` at `0efafd1` | Identity-aware tracking/recovery and native metrics |
+| Iteration 2 | `feature/iteration2` | Short-gap fitting, future overlays and paired forecast metrics |
+| Iteration 3 | `feature/iteration3` | Iteration 2 plus measured floor calibration and scene scoring |
 
-Baseline predictor remains selectable in Python; iteration 2 uses the new policy
-through the shared bridge. Identity approvals, map target and planner are unchanged.
-Predictions never enter observation history or confirm identity. Forecasts expire
-1.5 seconds after the last accepted observation, including their future offsets.
+Both iteration branches are published. Neither has been merged into `main`.
+Development branch labels do not establish measured performance gains. For the
+midterm, identify changes relative to the submitted proposal, which already
+included tracking trails, a state machine, a supplied-map planner and a REST UI.
 
-## Iteration 3 — calibrated floor measurements
+## Objectives and implementation
 
-Branch: `feature/iteration3`, based on completed iteration 2.
-
-**Objective:** estimate horizontal floor range to a manually marked obstacle base,
-then show conditional possible regions during loss. The current detector detects
-people, not obstacles. This is manual scene measurement, not autonomous scene reconstruction.
-
-| Gate | Change | Integration check |
+| Module | Why it exists | Integration gate |
 | --- | --- | --- |
-| 3.1 | Validated planar calibration and source-scoped spatial observations, connected to the live session/API | Synthetic known geometry and guarded HTTP pipeline |
-| 3.2 | Calibration/base-point UI, separate floor view, expiring heuristic uncertainty, independent distance scoring | Browser interaction, no-calibration tests, old metrics compatibility |
+| 2.1: motion fitting | Use sparse identity-approved observations across short gaps; reset on binding changes | Predictor through shared bridge and native/browser callers |
+| 2.2: overlays and metrics | Make future forecasts inspectable and compare with hold-last on matched points | JavaScript, Chromium, native codecs and scoring |
+| 3.1: calibrated floor geometry | Measure manual base contact in metres without inventing depth | Known geometry and guarded HTTP session |
+| 3.2: floor UI | Collect measured correspondences and show conditional regions separately from planner | Chromium calibration/base-marking/movement invalidation |
+| 3.3: independent scene scoring | Compare estimates with held-out tape truth | CLI and actual session-log join |
 
-No metric estimate before valid calibration. Four or more measured floor
-correspondences and the camera's ground position in that coordinate frame are
-required. Invalidate calibration on camera movement, restart or image-size change.
-Never project a person's image center as a floor point or change the supplied
-recovery map/target. A floor-contact proxy requires an explicit feet-visible assumption.
+Each module was connected and tested before work moved to the next. Source,
+model and environment requirements are in [Setup](IDENTITY_MOTION_STARTUP.md);
+reported counts and physical limits are in [Validation](VALIDATION.md).
 
-The independent tape value (e.g. 1 m) belongs only in scoring labels. It must not
-be an input used to make the predicted answer equal 1 m. Disappearance alone
-does not prove the person is behind the obstacle. Any behind-obstacle region or
-minimum range is conditional on the marked geometry and stated occlusion assumption.
-Heuristic uncertainty is not a calibrated 95% confidence interval.
+## Run either iteration
 
-## Comparison protocol
+Stop the old server before switching branches. Choose `git switch feature/iteration2`
+for motion comparisons or `git switch feature/iteration3` for floor measurements.
+From a configured checkout:
 
-Use the existing record/annotate/score/forecast commands on each branch with
-`--policy iteration1`, `--policy iteration2`, or `--policy iteration3`. Reuse the
-same recorded source and independently reviewed labels after checking frame alignment.
-Never compare different anchors silently; report eligible coverage and error
-against hold-last on the same endpoints. Map range needs a separate held-out
-label file; the old image metrics cannot establish metric scene accuracy.
+```sh
+.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
 
-## Gate results
+Open http://localhost:8000. [The user guide](USER_GUIDE.md) covers enrollment,
+stationarity, calibration, controls and physical guidance.
 
-2.1 integrated: 21 tests passed, 1 opt-in browser test skipped. The real native
-recorder/codec integration, browser session and motion bridge exercised the
-additive contract. Gap-tolerant fit is experimental; baseline remains selectable.
+## Compare motion methods
 
-2.2 adds actual `--motion-policy` selection (the older `--policy` is only a
-report label), observed trails, expiring forecasts and matched-point ADE/FDE.
-The longer fit may lag reversals; improvement must be measured, not assumed.
+| Fit | Accepted history | Constraints |
+| --- | --- | --- |
+| `baseline` | Up to 0.5 seconds | Consecutive frame IDs |
+| `gap_tolerant` (default) | Up to 1 second | Timestamp gaps ≤0.3 seconds |
 
-## Run iteration 2
+Both need three samples spanning at least 0.05 seconds to fit velocity; otherwise
+they hold position. Green trails are observations. Blue constant-velocity forecasts
+use +0.25/+0.5/+1 seconds only where missing time plus offset remains ≤1.5 seconds.
+The magenta search circle is heuristic, not a calibrated confidence interval.
+Longer fitting can lag turns; improvement must be measured. Predictions never
+enter observation history, confirm identity or replace the supplied planner target.
 
-Start the same browser server under `.venv-runtime`; restart it after changing
-branches. In Real model settings choose the short-gap or baseline fit. Green
-segments are observed samples; blue forecasts are constant velocity at +0.25,
-+0.5 and +1 seconds where the total 1.5-second horizon permits them. The magenta
-circle is a heuristic search area, not a calibrated probability interval.
+`--motion-policy` selects the algorithm. `--policy` only labels a report group.
+For a recorded constant-frame-rate clip, run each command separately:
 
-The native CLI and metrics recorder accept `--motion-policy baseline` or
-`--motion-policy gap_tolerant`. The recorder's `--policy` is only a report label.
-For matched source replay use the same video, enrollment frame/ID and reviewed
-interval, e.g. append `--motion-policy gap_tolerant --policy iteration2` to the
-existing record command. For the untouched old metrics script use the branch
-default and `--policy iteration2`; that script cannot select an algorithm.
+```sh
+.venv-runtime/bin/python -m peekabot_metrics_toolkit record --condition continuous --video recordings/continuous.mp4 --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --stationary-camera --motion-policy baseline --policy baseline
+```
 
-The existing forecast command still writes old columns and adds ADE/FDE and
-hold-last ADE/FDE on the same labeled future points. Coverage counts independent
-eligible future endpoints, including anchors without a prediction. Compare
-policies by joining `anchor_frame`, `target_frame` and requested horizon in
-`forecast_pairs.csv`, not by comparing means on different sets of anchors.
+```sh
+.venv-runtime/bin/python -m peekabot_metrics_toolkit record --condition continuous --video recordings/continuous.mp4 --checkpoint .venv-runtime/models/osnet_x0_25_msmt17.pth --stationary-camera --motion-policy gap_tolerant --policy iteration2
+```
 
-2.2 integrated: full suite 191 passed (1 browser opt-in skipped); real Chromium
-passed separately. The untouched metrics script from `0efafd1` also completed
-record/review/score/forecast with the current native loop and real codecs using
-explicit synthetic perception. No physical accuracy improvement is claimed.
+Use the same target and evaluation interval. For headless enrollment, first
+identify a valid frame/track for each run; IDs are not ground truth. Review each
+trial with `annotate`, then run `score` and `forecast` as described in the
+[toolkit guide](../../peekabot_metrics_toolkit/README.md). Copying labels requires
+checking frame alignment, enrollment and all run-specific confirmation judgments.
 
-Adversarial review fixes: lock the active policy control and show the actual
-policy; reject offline endpoints beyond the model's total 1.5-second lifetime.
-The policy survives Clear. Regression gate: 37 tests passed, one browser opt-in
-skipped; JavaScript checks passed. No recordings or generated artifacts are committed.
+Forecast outputs add endpoint error (FDE), mean error over independently boxed
+future samples (ADE), hold-last errors and eligible coverage. Both methods use
+identical future points; compare common anchor/target/horizon rows across runs.
+Report coverage separately rather than comparing means from different subsets.
+The untouched old metrics script still works with the branch default but cannot
+select an algorithm. Native pixel metrics on iteration 3 evaluate the same motion
+method as iteration 2; they do not measure the added floor geometry.
 
-Final iteration 2 suite after the horizon regression: **192 passed, 1 opt-in
-browser test skipped**, one TestClient deprecation warning. Actual Chromium
-passed separately with an explicit synthetic source. The untouched baseline
-metrics script also passed the current native recording/review/scoring/forecast
-gate using synthetic perception and real codecs. Real selected-person webcam
-identity, physical recovery and Docker runtime remain unvalidated.
+## Calibrate and test scene measurements
+
+1. Fix the camera and declare stationarity. Collect 4–32 floor correspondences,
+   spread laterally and in depth, with at least four hull corners enclosing the test area.
+2. Enter measured X/Y metres and the camera ground origin in that same frame.
+   No metric estimate is available before calibration. Height alone and a straight
+   line of distance samples are not supported calibration inputs.
+3. Mark an obstacle floor-contact point or two base endpoints. Save a unique ID.
+   Output is horizontal floor range and optional base width, not height or slant range.
+4. Test a held-out obstacle independently measured at, for example, 1 m. Its tape
+   answer belongs only in the scoring labels, not in fitting the calibration.
+
+The feet proxy uses bbox bottom only with an explicit feet-visible declaration.
+Its expiring heuristic region can intersect a behind-base shadow under a separate
+operator assumption. Any minimum range is conditional, not proof that the person
+is there. Out-of-domain or degenerate geometry is unavailable. Camera movement,
+source/dimension changes and restart invalidate calibration. Neither calibrated
+floor output nor pixel forecasts change the supplied recovery map or target.
+
+## Score the held-out obstacle range
+
+The old native recorder still collects pixel metrics on either branch. It does
+not run browser floor calibration. For metric scene evaluation, download the
+browser system JSONL after saving a base measurement. Put independent tape
+truth in another file, e.g. `episodes/trial-01.scene-truth.json`:
+
+```json
+{
+  "schema": "peekabot-scene-truth/1",
+  "episode_id": "COPY_EPISODE_UUID_FROM_LOG_OR_UI",
+  "annotator": "your-name",
+  "independent_source": "Held-out tape measurement from camera ground origin to nearest marked base",
+  "measurements": [{
+    "measurement_id": "obstacle-trial-01",
+    "calibration_id": "COPY_CALIBRATION_UUID_FROM_UI",
+    "horizontal_range_m": 1.0
+  }]
+}
+```
+
+The 1.0 above is an example independent answer, never a runtime input. Use the
+actual tape value and matching IDs. Optionally add `base_width_m` when you
+marked two endpoints and measured that same width independently.
+
+```sh
+.venv-runtime/bin/python peekabot_metrics_toolkit/peekabot_metrics.py scene-score episodes/trial-01.system.jsonl --labels episodes/trial-01.scene-truth.json --output baseline_reports/trial-01-range.csv
+```
+
+Outputs: signed/absolute range and width errors per measurement, plus
+`trial-01-range.summary.json` with counts, MAE and RMSE in metres. Repeated IDs,
+missing/mismatched labels, unavailable measurements and obvious calibration-point
+reuse are refused. A false overlap flag does not prove independence: use other
+floor points for calibration and keep the obstacle tape measurement held out.
+Repeated clicks on the same obstacle are not independent trials. This scorer
+does not measure a hidden person's true range, obstacle height or route execution.
+
+
+See [Validation](VALIDATION.md) for synthetic checks, the limited hardware smoke,
+and remaining real identity, geometry, recovery, browser and Docker evaluation.
