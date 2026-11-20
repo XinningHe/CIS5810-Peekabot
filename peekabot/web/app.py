@@ -104,6 +104,7 @@ class PipelineStartInput(EpochInput):
     identity_config: str = "configs/identity_baseline.yaml"
     device: Literal["cpu", "auto", "mps"] = "cpu"
     stationary: StrictBool = False
+    motion_policy: Literal["baseline", "gap_tolerant"] = "gap_tolerant"
 
 
 class PipelineCommandInput(EpochInput):

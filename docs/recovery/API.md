@@ -60,10 +60,10 @@ enrollment, stationarity, JPEG/reference, stop, and episode-download endpoints.
 | `peekabot.recovery.identity_bridge.IdentityRecoveryBridge(controller, verifier, log)` | External controller, actual verifier, shared EpisodeLog | Adapter with selected TargetMemory |
 | `identity_bridge.enroll(frame, selected)` | Current operator-selected crop | VERIFY snapshot after successful enrollment |
 | `identity_bridge.update(frame, tracks, upstream_available=True)` | Increasing frames from one source; nullable tracker output | `(identity_result, accepted_track_or_None, snapshot)` |
-| `peekabot.recovery.motion_bridge.MotionObservationBridge(log, stationary=False)` | Shared log and explicit stationarity declaration | Empty observed history; prediction disabled by default |
+| `peekabot.recovery.motion_bridge.MotionObservationBridge(log, stationary=False, policy="gap_tolerant")` | Shared log and explicit stationarity declaration | Empty observed history; prediction disabled by default |
 | `motion_bridge.set_stationary(stationary)` | Operator declaration | Clear history and log the action |
 | `motion_bridge.update(frame, accepted, motion_t_ns=None)` | Accepted current observation or None; optional video time | Prediction metadata with image frame/units and nullable value |
-| `peekabot.tracker.motion.predict_motion(history, t_capture_ns)` | Oldest-first frame/timestamp/center dictionaries | MotionPrediction or None after 1.5 s/no history |
+| `peekabot.tracker.motion.predict_motion(history, t_capture_ns, policy="baseline")` | Oldest-first frame/timestamp/center dictionaries | MotionPrediction or None after 1.5 s/no history |
 | `peekabot.recovery.video.draw_prediction(bgr, prediction)` | Original-size BGR frame and pixel prediction metadata | Draw in place; reject wrong coordinate frame or image dimensions |
 | `peekabot.recovery.episode.EpisodeLog(path)` | New file path | Exclusively created system JSONL; cannot overwrite a prior trial |
 | `log.write(kind, t_capture_ns=None, frame_id=None, **payload)` | System evidence/actions; current-frame context if omitted | Flushed UUID/index/timestamp event; outcome event kinds rejected |
@@ -73,7 +73,13 @@ Motion coordinates use original-image pixels, top-left origin, x right/y down;
 velocity uses px/s. The metadata includes `coordinate_frame`, `units`, `origin`,
 `axes`, `source_id`, `image_size`, `motion_t_ns`, `stationary`, and `value`.
 `value` is null or contains `center`, `velocity_px_s`, `seconds_missing`, and
-`search_radius_px`. Image predictions never alter supplied metric scene fields.
+`search_radius_px`. Additive fields are `policy`, `reason`, `sample_count`,
+`sample_span_s`, observed `trail` (frame ID, timestamp, center), and `forecasts`
+(offset seconds, center, heuristic radius). Missing time plus future offset must
+be <=1.5 seconds. `baseline` retains the 0.5-second consecutive-frame fit;
+`gap_tolerant` uses a 1-second window and <=0.3-second timestamp gaps. Both need
+three samples spanning 0.05 seconds for velocity; otherwise they hold position.
+Rebinding clears motion history. Image predictions never alter supplied metric scene fields.
 
 Identity confirmation and accepted motion input are separate gates: MATCH can
 confirm identity while new-ID rebinding is pending; motion history updates
@@ -107,7 +113,7 @@ Host browser: http://localhost:8000. Inside service container: http://127.0.0.1:
 | POST /api/v1/waypoints/ack | epoch, plan_id, waypoint_index | Pose advanced one segment | 409 obsolete/duplicate/no MOVE |
 | POST /api/v1/observations | epoch, target_confirmed, sequence, source_id | Updated snapshot | 409 mode/order/source/selection; 422 invalid types |
 
-Every non-reset write uses the latest epoch. A successful selection rotates it again so a delayed image/evidence event from a previous selected target cannot count in the new episode. Invalid reset leaves current session intact. Boolean strings are rejected. Do not automatically retry an old observation under a new epoch.
+Every non-reset API write uses the latest epoch. A successful selection rotates it again so a delayed image/evidence event from a previous selected target cannot count in the new episode. Invalid reset leaves current session intact. Boolean strings are rejected. Do not automatically retry an old observation under a new epoch.
 
 Example external reset:
 
@@ -142,7 +148,7 @@ Use false for an observed absence, mismatch or ambiguous selected target. If per
 | plan.yaw | Desired destination-facing yaw or null |
 | plan_id | Increasing route version within a controller |
 | next_waypoint | Next index to acknowledge; zero is start |
-| movement_allowed | True only in MOVE |
+| movement_allowed | Controller: true only in MOVE; service also disables guidance on stopped/error/EOF pipeline |
 | ack_allowed | MOVE and a remaining segment |
 | yaw | Desired target-facing yaw at current supplied position |
 | instruction | Operator action text |
@@ -169,4 +175,4 @@ Candidate rejection reasons: occupied_or_outside, occluded, unreachable, over_bu
 | scripts/validate_browser.cjs | BASE_URL + Playwright Chromium → browser assertions/screenshot |
 | examples/run_recovery_tracking_webcam.py | --url, --camera, --scene, --detector-config → local video + REST evidence/map updates |
 
-Browser select/reset/apply/map/ack handlers translate operator intent into the REST inputs above. The built-in occlusion shortcut supplies (2,0.5) for the default map only. For custom maps use measured click coordinates. The UI never calls detector code or adds evidence by polling. The native webcam client resets the shared session on startup; use one acquisition client at a time.
+Browser select/reset/apply/map/ack handlers translate operator intent into the REST inputs above. The built-in occlusion shortcut supplies (2,0.5) for the default map only. For custom maps use measured click coordinates. JavaScript does not run inference; the server-owned worker does. Polling never adds evidence. The native webcam client resets the shared session on startup; use one acquisition client at a time.

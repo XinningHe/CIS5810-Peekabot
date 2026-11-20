@@ -11,7 +11,9 @@ class MotionPrediction:
     search_radius_px: float
 
 
-def predict_motion(history, t_capture_ns: int) -> MotionPrediction | None:
+def predict_motion(
+    history, t_capture_ns: int, policy: str = "baseline"
+) -> MotionPrediction | None:
     """Predict from the latest uninterrupted observations (oldest first)."""
     if not history:
         return None
@@ -21,17 +23,7 @@ def predict_motion(history, t_capture_ns: int) -> MotionPrediction | None:
     if not 0 <= elapsed <= 1.5:
         return None
 
-    # fit a line to recent samples; don't estimate velocity across an occlusion
-    samples = [last]
-    for observation in reversed(list(history)[:-1]):
-        newer = samples[-1]
-        if observation["frame_id"] + 1 != newer["frame_id"]:
-            break
-        if observation["t_capture_ns"] >= newer["t_capture_ns"]:
-            break
-        if last["t_capture_ns"] - observation["t_capture_ns"] > 500_000_000:
-            break
-        samples.append(observation)
+    samples = fit_samples(history, policy)
 
     times = [(s["t_capture_ns"] - last["t_capture_ns"]) / 1e9 for s in samples]
     mean_time = sum(times) / len(times)
@@ -47,3 +39,32 @@ def predict_motion(history, t_capture_ns: int) -> MotionPrediction | None:
     # anchor to the last measured center and widen the search region over time
     center = tuple(p + v * elapsed for p, v in zip(last["center"], velocity))
     return MotionPrediction(center, velocity, elapsed, 20.0 + 80.0 * elapsed)
+
+
+def fit_samples(history, policy="baseline"):
+    """Newest-first samples, bounded by time and a maximum observation gap.
+
+    Gap-tolerant mode accepts skipped frame IDs, never a gap longer than 0.3s.
+    Its 1s window supports sparse accepted observations; the baseline uses 0.5s
+    and consecutive IDs exactly as before. No prediction becomes a sample.
+    """
+    if policy not in ("baseline", "gap_tolerant"):
+        raise ValueError("Unknown motion policy")
+    if not history:
+        return []
+    last = history[-1]
+    samples = [last]
+    window = 500_000_000 if policy == "baseline" else 1_000_000_000
+    for observation in reversed(list(history)[:-1]):
+        newer = samples[-1]
+        gap = newer["t_capture_ns"] - observation["t_capture_ns"]
+        if gap <= 0 or observation["frame_id"] >= newer["frame_id"]:
+            break
+        if policy == "baseline" and observation["frame_id"] + 1 != newer["frame_id"]:
+            break
+        if policy == "gap_tolerant" and gap > 300_000_000:
+            break
+        if last["t_capture_ns"] - observation["t_capture_ns"] > window:
+            break
+        samples.append(observation)
+    return samples

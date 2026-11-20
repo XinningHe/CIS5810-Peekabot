@@ -203,7 +203,8 @@ def test_browser_identity_prediction_map_and_shared_log(setup):
 
 def test_guards_clear_stop_restart_and_simulation(setup):
     client, session, runtimes = setup
-    state = start(client)
+    state = start(client, motion_policy="baseline")
+    assert state["pipeline"]["motion_policy"] == "baseline"
     original = tokens(state)
     assert (
         client.post(
@@ -237,6 +238,7 @@ def test_guards_clear_stop_restart_and_simulation(setup):
     reference = selected["pipeline"]["reference_token"]
     cleared = client.post("/api/v1/pipeline/clear", json=tokens(selected)).json()
     assert cleared["target_id"] is None and cleared["state"] == "IDLE"
+    assert session.motion.policy == "baseline"
     assert cleared["pipeline"]["prediction"] is None
     assert (
         client.get(

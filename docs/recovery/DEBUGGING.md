@@ -1,49 +1,50 @@
-# Integration debugging record
+# Debugging
 
-## Mismatched supervisor APIs
+Reproduce a failure with the same recording, configuration, weights, and selection.
+Inspect the event log before changing thresholds. Work across boundaries in order:
+capture → detector → tracker → identity → motion/supervisor → planner → UI.
 
-The old Docker Engine accessed supervisor.last_time, loss_started, and streak and called planned(success). The repo's newer Supervisor hides counters, requires explicit select_target, and accepts planned(success, now). Replacing imports alone would break the integration.
+| Symptom | Inspect | Next step |
+| --- | --- | --- |
+| Server will not start | Traceback, selected interpreter, port 8000 | Install the appropriate extras; stop the old server or use another port |
+| Camera fails | macOS camera access, index, competing clients | Allow the host application; use one acquisition client |
+| MPS NMS error | Device setting and torchvision build | Use CPU for the documented baseline |
+| State stays IDLE | Successful enrollment and selected UID | Click a current observed person; detection alone does not select |
+| VERIFY never completes | Current identity reason/scores, capture age, confirmation gaps | Determine whether evidence is stale, ambiguous, low quality, or mismatched |
+| New track ID does not update motion | Candidate ID, bound ID, pending rebinding | Wait for verifier-approved rebinding; do not substitute ID equality for identity |
+| Predictions absent or stationary | Stationarity declaration, accepted history, frame continuity | Both fits need three samples spanning 0.05 s. Baseline uses consecutive frames over 0.5 s; short-gap uses 1 s with gaps ≤0.3 s. Total prediction lifetime is 1.5 s |
+| STALE/ERROR inference | Capture and completion timestamps | Treat as unavailable; the watchdog handles silence without inventing observations |
+| Wrong person confirmed | Reference crop, competing scores, independent labels | Preserve the failure and tune on separate development footage |
+| HTTP 409 | Latest epoch, run ID, frame token, plan ID/index | Refresh state and issue a fresh action; do not replay old evidence under a new epoch |
+| No route | Candidate rejection reasons, units, clearance, map bounds, budget | Inspect occupied/outside, occluded, unreachable, and over-budget candidates |
+| Route remains but guidance is disabled | Supervisor state and source lifecycle | Only MOVE permits guidance; VERIFY, timeout, stop/error/EOF disable it |
+| Map camera differs from hardware | Supplied pose and arrival acknowledgments | Pose is manual; no visual localization runs |
+| Browser image appears old | Frame token/age and worker status | Check source progress; polling cannot create fresh evidence |
+| Metrics cannot finalize | Enrollment count, evaluation interval, missing labels | Review required frames; use one designed loss and one target enrollment |
 
-Decision: use a new RecoveryController calling only public methods. Add can_replan/request_replan as a narrow extension to the newer supervisor; preserve its loss deadline. Test replanning during MOVE/VERIFY, at timeout, and with invalid time before building the controller.
+Keep pixels and metres separate. Fixing a video prediction cannot correct an
+incorrect supplied map target.
 
-## Duplicate operator acknowledgments
+| Spatial symptom | Inspect | Next step |
+| --- | --- | --- |
+| Metric floor output absent | Calibration, stationarity, current source and image size | Enter measured non-collinear floor points; recalibrate after camera changes |
+| Person floor region absent | Feet assumption, last accepted foot point, calibrated hull, expiry | A proxy outside the footprint or an expired estimate is unavailable |
+| Scene scoring rejected | Episode/calibration/measurement IDs, duplicate IDs, control-point overlap | Use unique measurements and independent held-out tape labels |
 
-The prototype acknowledged whichever waypoint happened to be next. A delayed/repeated click could acknowledge a different segment.
+## Design decisions relevant to failures
 
-Decision: require epoch, plan_id, and waypoint_index. Repeated acknowledgment or a response to an old plan returns HTTP 409. Tests exercise duplicates and pose-triggered route replacement.
+- **Public supervisor interface:** the controller calls lifecycle methods rather
+  than editing timers or counters. Replanning preserves the original loss deadline.
+- **Planning completion time:** a successful route is checked again when planning
+  finishes; an expired result cannot enable movement.
+- **Command guards:** epochs, run IDs, and route versions prevent delayed actions
+  from affecting another selection or waypoint.
+- **Unknown evidence:** failed/stale inference advances the watchdog. Valid but
+  missing, rejected, or ambiguous target evidence is unconfirmed.
+- **Identity and motion gates:** MATCH supports supervisor confirmation; motion
+  samples additionally require the approved tracker binding.
+- **Independent outcomes:** system states are decisions. Frame-level human labels
+  establish correctness for metrics; arriving at a waypoint does not prove recovery.
 
-## Observation freshness and identity
-
-The old engine turned green detection presence into confirmation. The repo distinguishes unavailable detector output from empty OK observations and requires target_confirmed evidence.
-
-Decision: support simulation LOS and external explicit approvals as separate modes. Add a bridge requiring selected current track plus identity approval; unavailable output only ticks the watchdog. Tests prove another track ID and unobserved tracks cannot confirm. A separate appearance verifier remains future work.
-
-## Planning completion after deadline
-
-Checking a deadline before planning is insufficient if computation is slow.
-
-Decision: call the injected clock again when accepting the result. The regression test advances a fake clock inside the planner and proves a successful but expired route cannot enable movement.
-
-## Test dependencies and browser
-
-Installed-package testing from /tmp initially passed 94 tests but failed an existing detector fixture that opens configs/detector_baseline.yaml relative to the working directory. Inspecting that failure also revealed the initial Docker recipe omitted configs/. The image now copies configs, and the installed-package suite runs from repository root with isolated Python imports so it still exercises the installed package. Outside-directory checks separately verify installed UI assets. This preserves the existing detector fixture's documented repository-root invocation.
-
-The initial host lacked pytest; an isolated test environment installed the repository-compatible pytest 8.x. The FastAPI/Starlette TestClient emits a documented deprecation warning about httpx; tests pass with the pinned tested versions.
-
-Chromium was absent and its installation downloaded invalid/empty archives. We retained a real-browser test but did not claim it passed. The executed Node VM UI test uses a mocked DOM/canvas and real HTTP service. Docker/Podman/Buildah were absent, so container execution remains unverified; the same application and stdlib smoke script run successfully outside Docker.
-
-## Diagnosing your run
-
-Patch validation used exact upstream blob bytes rather than the earlier text-tool snapshots. That stricter check caught extra blank lines at the ends of three edited metadata files; those were normalized before regenerating and checking the patch. No source behavior changed.
-
-A malformed-selection regression exposed a test-editing mistake: the new test definition split an existing integration test, so its remaining assertions ran in the wrong setup. The traceback showed an unselected IDLE session. The test boundaries were corrected and both cases passed; application behavior was not weakened to satisfy the failure.
-
-1. Health fails: check service logs and a port-8000 conflict.
-2. State stays IDLE: explicitly select the target; detection alone cannot select it.
-3. State stays VERIFY externally: inspect identity approval, frame gaps and detector status. Three fresh approved observations are required.
-4. Missing track with STALE/ERROR detector: treat as unavailable; use the watchdog, not an invented negative frame.
-5. No route: inspect per-candidate rejection reasons, map scale, clearance, radius and travel budget.
-6. HTTP 409: refresh epoch/route state. Do not replay old evidence under a new epoch.
-7. Route appears after timeout but movement disabled: the result is retained for inspection; LOST forbids motion.
-8. Camera marker differs from hardware: pose is supplied, not measured. Acknowledge only after actual arrival.
-9. Returning person gets a new ID: the current memory cannot independently reidentify them. Add a verifier/rebinding contract; reselecting is a new episode.
+Startup commands are in [Setup](IDENTITY_MOTION_STARTUP.md), request fields in
+[API](API.md), and check scope in [Validation](VALIDATION.md).

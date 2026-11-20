@@ -27,13 +27,17 @@ def describe(nodes: list[ast.stmt], prefix: str = "") -> list[str]:
                 result += ["```python", *fields, "```", ""]
         else:
             returns = " -> " + ast.unparse(node.returns) if node.returns else ""
+            keyword = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
             result += [
                 "```python",
-                f"def {name}({ast.unparse(node.args)}){returns}",
+                f"{keyword} {name}({ast.unparse(node.args)}){returns}",
                 "```",
                 "",
             ]
-        result += [ast.get_docstring(node) or "See enclosing class contract.", ""]
+        # Do not invent a class contract when a callable has no docstring.
+        docstring = ast.get_docstring(node)
+        if docstring:
+            result += [docstring, ""]
         result += describe(node.body, name + ".")
     return result
 

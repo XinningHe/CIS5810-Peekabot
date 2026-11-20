@@ -26,6 +26,22 @@ function drawPipelineFrame(image, frame, epoch) {
     ctx.fillText(`ID ${track.track_id}`, x1 + 4, Math.max(24, y1 - 8));
   }
   const prediction = frame.prediction;
+  if (!frame.frame_stale && prediction?.coordinate_frame === "original_image_pixels" &&
+      prediction.image_size[0] === canvas.width && prediction.image_size[1] === canvas.height) {
+    ctx.strokeStyle = "#80cd8c"; ctx.lineWidth = 2;
+    const trail = prediction.trail || [];
+    for (let i = 1; i < trail.length; i++) {
+      if (trail[i].t_ns - trail[i-1].t_ns <= 300000000 && trail[i].t_ns > trail[i-1].t_ns) {
+        ctx.beginPath(); ctx.moveTo(...trail[i-1].center); ctx.lineTo(...trail[i].center); ctx.stroke();
+      }
+    }
+    if (prediction.value) {
+      ctx.strokeStyle = "#69b6ff"; ctx.fillStyle = "#69b6ff"; ctx.setLineDash([6,5]);
+      ctx.beginPath(); ctx.moveTo(...prediction.value.center);
+      for (const f of prediction.forecasts || []) { ctx.lineTo(...f.center); ctx.fillText(`+${f.offset_s}s`, f.center[0]+5, f.center[1]); }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
   if (!frame.frame_stale && prediction?.value && prediction.coordinate_frame === "original_image_pixels" &&
       prediction.image_size[0] === canvas.width && prediction.image_size[1] === canvas.height) {
     const [x, y] = prediction.value.center;
@@ -55,8 +71,9 @@ function renderPipeline(data) {
   element("pipeline-start").disabled = !!occupied;
   element("pipeline-stop").disabled = !occupied || p.status === "stopping";
   element("pipeline-clear").disabled = !running || !data.target_id;
-  for (const id of ["source-kind", "camera-index", "recording-path", "checkpoint", "inference-device"])
+  for (const id of ["source-kind", "camera-index", "recording-path", "checkpoint", "inference-device", "motion-policy"])
     element(id).disabled = !!occupied;
+  if (occupied) element("motion-policy").value = p.motion_policy || p.prediction?.policy || "gap_tolerant";
   element("camera-moving").disabled = !running;
   element("camera-stationary").disabled = !running;
   element("pipeline-error").textContent = p?.error || "";
@@ -84,8 +101,8 @@ function renderPipeline(data) {
     `Center (${prediction.center.map(v => v.toFixed(1)).join(", ")}) px · velocity (${prediction.velocity_px_s.map(v => v.toFixed(1)).join(", ")}) px/s` :
     "No current prediction: awaiting verified observations, camera moving, or estimate expired.";
   element("prediction-details").textContent = prediction ?
-    `Gap ${prediction.seconds_missing.toFixed(2)} s · search radius ${prediction.search_radius_px.toFixed(1)} px · original-image pixels` :
-    "Original-image pixels · never converted into map metres.";
+    `${p.prediction.policy || "baseline"} · gap ${prediction.seconds_missing.toFixed(2)} s · ${p.prediction.reason || "baseline"} · ${p.prediction.sample_count ?? "?"} fit samples · heuristic search radius ${prediction.search_radius_px.toFixed(1)} px` :
+    `Reason: ${p?.prediction?.reason || "no verified history"}. No metric map conversion.`;
   element("stationary-summary").textContent = p?.stationary ?
     "Operator declares camera stationary. Declare motion before moving it." :
     "Prediction disabled until the camera is declared stationary.";
@@ -147,6 +164,7 @@ element("pipeline-start").onclick = () => command(() => request("/api/v1/pipelin
   epoch: current.epoch, source: element("source-kind").value,
   camera: Number(element("camera-index").value), video_path: element("recording-path").value,
   checkpoint: element("checkpoint").value, device: element("inference-device").value,
+  motion_policy: element("motion-policy").value || "gap_tolerant",
   stationary: false,
 }));
 element("pipeline-stop").onclick = () => pipelineCommand("stop");

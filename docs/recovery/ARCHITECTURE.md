@@ -29,7 +29,8 @@ release retained images. The standalone client below is an independent option.
 It runs detector → tracker → identity verification, forwards confirmation to
 the supervisor, and feeds only identity-accepted observations on the approved
 binding into motion history. Predictions are drawn on the original video in
-pixels. All modules share one episode log; human outcome labels use a separate
+pixels. Iteration 2 draws observed trails and finite-horizon forecasts; the
+original baseline fit remains selectable. All modules share one episode log; human outcome labels use a separate
 sidecar that runtime never reads.
 
 The native runtime is separate from the browser REST session below. It does
@@ -75,7 +76,7 @@ flowchart TD
 | `identity/verifier.py` | Original RGB and current observed tracks | MATCH/MISMATCH/UNKNOWN and approved binding | Selected appearance gallery and reacquisition policy |
 | `recovery/identity_bridge.py` | Verifier, external controller, current frames/tracks | Supervisor evidence and accepted observation | Unknown availability handling and binding gate |
 | `recovery/motion_bridge.py` | Accepted centers, timebase, stationary declaration | Pixel-frame prediction metadata | Observation-only history and motion resets |
-| `tracker/motion.py` | Uninterrupted recent center history | Nullable image center/velocity/search radius | Short-horizon stationary-camera extrapolation |
+| `tracker/motion.py` | Accepted center history and baseline/short-gap policy | Nullable pixel center/velocity/search radius | Bounded stationary-camera extrapolation; no prediction feedback |
 | `recovery/video.py` | Webcam/recording, scene, real models, operator input | Native overlay and logged controller guidance | Acquisition, orchestration, cleanup |
 | `recovery/episode.py` | System events and capture context | Shared episode JSONL | Event ordering and correlation; no outcome annotations |
 

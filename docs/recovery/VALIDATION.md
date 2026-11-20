@@ -1,90 +1,72 @@
-# Recovery validation
+# Validation
 
-## Current metrics-toolkit integration
+This page separates reported branch checks from task performance. Test counts
+describe snapshots, not a benchmark or a guarantee about a different environment.
 
-The toolkit is included on `feature/identity-motion-recovery`. The full suite
-now passes **188 tests**, with one opt-in Chromium test skipped and the existing
-TestClient deprecation warning. Toolkit-specific validation covers **26 stdlib
-unit tests and one actual-native-loop/real-codec integration test** using explicit
-synthetic perception and scripted labels; no physical recognition result is claimed.
-Installed CLI/wheel checks are described in the [toolkit README](../../peekabot_metrics_toolkit/README.md).
+## Latest reported checks
 
-A manual 10-second camera/encoder/review-window practice run remains required
-before recording human baseline trials. The recorder uses the standalone native
-pipeline, not an already-running browser worker. Source/algorithms in `peekabot/`
-were not modified for metrics. Outputs under `baseline_runs/` and
-`baseline_reports/` remain ignored. Forecast evaluation requires a finalized
-continuous review; no-enrollment or multiple-loss trials cannot become valid
-recovery baselines. See the toolkit README for exact metric denominators and limits.
+The iteration branches report the following implementation checks:
 
-## Browser UI integration snapshot (before metrics)
+| Branch / check | Result | Scope |
+| --- | --- | --- |
+| Iteration 2 (`75ed484`) | 192 passed, one opt-in browser skipped | Original and short-gap prediction, metrics and session integration |
+| Iteration 3 (`5c417c1`) | 214 passed, one opt-in browser skipped | Adds floor geometry, guarded controls and independent scene scoring |
+| Chromium and JavaScript | Passed separately | Synthetic perception, real HTTP/rendering and calibration controls |
+| Untouched baseline metrics script | Passed with both iteration runtimes | Synthetic perception, real codecs, record/review/score/forecast |
 
-Reviewed November 14, 2026 on `feature/browser-pipeline-ui`, based on `541b450`.
+The test suite emits an existing TestClient deprecation warning. These are
+implementation checks, not measured improvements on real project footage.
 
-| Check | Result / scope |
-| --- | --- |
-| Full Python suite | **161 passed**, one opt-in browser test skipped, one TestClient deprecation warning |
-| Actual Chromium dashboard | **Passed** with explicitly synthetic source/embeddings: frame rendering, click enrollment, reference, TRACK, prediction, moving/stationary, clear, stop and simulation switching |
-| JavaScript unit checks | **Passed** token pairing, delayed image guards, pixel scaling, dimension mismatch, stale-frame indication, prediction clearing and stopped-click rejection |
-| Real HTTP camera/models | **Passed** three real 1920×1080 frames with detector OK, exact JPEG fetches, unchanged supplied target, and Stop cleanup |
-| Real identity in hardware smoke | **Not enrolled**; no automatic approval or identity accuracy claim; predictions null |
-| Existing map HTTP recovery | See latest browser integration report; simulation remains independently testable |
-| Docker | Compose configuration validated; Docker image build/runtime unvalidated |
+The preceding browser integration reports:
 
-Real selected-person webcam identity/occlusion recovery, recorded-video
-recognition and physical route execution remain unvalidated. No project
-evaluation recording exists. The actual Chromium test validates browser
-rendering and interactive controls with test fixtures; it does not establish
-real identity accuracy or physical recovery. Browser capture is server-side,
-so browser `getUserMedia` permissions are not part of this path.
+| Check | Reported result | Scope |
+| --- | --- | --- |
+| Chromium dashboard | Passed separately | Synthetic source: rendering, enrollment, reference, controls, and simulation |
+| JavaScript checks | Passed | Frame pairing, click scaling, stale image guards, prediction clearing |
+| Live map HTTP cycle | Passed | Simulation selection, loss, planning, acknowledgment, recovery |
+| Real camera/model HTTP smoke | Three 1920×1080 frames, detector OK; JPEG retrieval and Stop passed | No target enrollment; identity NOT_ENROLLED and predictions null |
+| OSNet initialization | CPU warmup and checkpoint checksum passed | Model loading, not recognition accuracy |
+| Docker Compose configuration | Validated | Image build and runtime remain unverified |
 
-Pixel-to-map conversion, camera localization and moving-target world prediction
-remain absent. The supplied map and stationary target are preserved. The UI
-labels stale frames without replacing the verifier's original evidence.
+The branch does not include the local ignored logs/screenshots behind these
+reports. Reproduce the checks below before treating them as current evidence.
 
-Local `validation/` screenshots/diffs/logs and `episodes/` metadata are ignored
-and excluded from the commit. [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md)
-contains exact startup commands, the live HTTP contract, and validation scope.
-The following older results describe the original recovery delivery only.
+## Reproduce
 
-## Historical delivery validation
+From a configured inference environment at the repository root:
 
-Prepared against main commit `20ec7d6bf570702ad008ca596e84f660f55d2c00`. Tests were executed locally; no GitHub push occurred.
+```sh
+.venv-runtime/bin/python -m pytest
+.venv-runtime/bin/python scripts/run_integration_checks.py
+node scripts/test_pipeline_ui.cjs
+```
 
-## Sequential module gates
+For the opt-in Chromium test:
 
-| Gate | Cases | Result |
-|---|---:|---|
-| Recovered contracts | 8 | Passed before controller work |
-| Recovered geometry | 7 | Passed |
-| Recovered A* planner | 3 | Passed |
-| Recovered viewpoint selection | 3 | Passed |
-| Existing supervisor | 22 | Passed before extension |
-| Supervisor replanning extension | 5 | Passed; original 22 retained |
-| New controller | 9 | Passed, including completion after deadline |
-| Detector/tracker-contract bridge | 4 | Passed; explicit approval, ambiguity, unavailable output, malformed selection |
-| REST | 4 | Passed, using actual controller/planner and fake clock |
-| Static assets | 1 | Passed |
-| Documentation/private coupling guards | 2 | Passed |
-| Existing detector tests | 27 | Passed |
+```sh
+.venv-runtime/bin/python -m pip install playwright
+.venv-runtime/bin/python -m playwright install chromium
+PEEKABOT_BROWSER_TESTS=1 .venv-runtime/bin/python -m pytest tests/web/test_pipeline.py -k real_browser
+```
 
-Full Python suite: **95 passed**, with one Starlette TestClient/httpx deprecation warning. Tests do not download model weights. The warning is recorded rather than suppressed.
+The test uses a synthetic runtime, not learned recognition. A separate real
+camera smoke is available as `scripts/smoke_browser_pipeline.py --camera 0 --frames 3`.
 
-## Live and packaging checks
+## Remaining evaluation
 
-- HTTP smoke: actual server lifecycle, target selection, tracking, loss, path generation, movement acknowledgment and recovery passed.
-- UI logic: Node VM with mocked DOM/canvas and actual REST service passed simulation recovery, invalid config, and external evidence.
-- JavaScript syntax and scoped Ruff lint/format passed.
-- Fresh isolated Python 3.12 environment installed the pinned dependency closure and built/installed the package without model dependencies. Dependency consistency and installed-package UI assets were checked outside the repository directory.
-- The delivery patch is checked against exact upstream text blob hashes and applied to a clean local snapshot before delivery. Patch verification output is in validation/.
+- Record and review selected-person tracking, occlusion, distractors, and reappearance.
+- Calibrate similarity and freshness settings on project footage.
+- Test guidance using measured map geometry and physical camera movement.
+- Validate held-out floor range/width, point-marking repeatability and calibration sensitivity.
+- Build and run both Docker configurations.
+- Verify a fresh standalone inference installation and the actual camera/codec/review window.
 
-See validation/python-tests.txt, http-smoke.txt, ui-logic.txt, lint.txt, and delivery-verification.txt for captured results. The generated OpenAPI export is docs/recovery/openapi.json.
+There is no demonstrated real identity/recovery accuracy in the committed results.
+Iteration 3 provides measured planar floor-contact projection only; its physical
+range accuracy remains unvalidated. Camera localization, general 3D depth and
+moving-target planner integration are not implemented. The example map is supplied geometry, not reconstruction.
 
-## Explicit remaining validation
-
-- Docker image build/startup: unavailable because the authoring environment has no Docker/Podman/Buildah engine. Image contains a Python-test gate and smoke script, but that is not evidence of a completed container build.
-- Actual browser rendering: unavailable because Chromium installation downloaded invalid archives. The runnable Playwright script is included; the DOM mock is not a visual test.
-- Real YOLO/ByteTrack inference and physical Mac webcam recovery: not executed. Bridge tests use real detector data contracts with injected predictions and synthetic track dictionaries.
-- Depth, localization, learned identity verification and moving targets: not implemented here.
-
-The native webcam REST client is supplied as an operator-assisted integration example, with explicit confirmation and same-ID continuation limitations. It needs hardware validation before any recovery performance claim.
+Before collecting baseline trials, make a short recording and inspect both
+videos, the event log, and the annotation workflow. Use independent labels and
+retain failures/timeouts. [Metric definitions](../../peekabot_metrics_toolkit/README.md#measurements-and-interpretation)
+specify denominators, censoring, and what is not measured.
