@@ -62,13 +62,15 @@ Open **http://localhost:8000**. The page initially has no camera running.
 
 Green boxes are observations; gold boxes indicate the approved binding, which
 alone is not current identity confirmation. Magenta circles are predictions.
-The current predictor draws **one estimated center and search circle**, not a
-future path or an observed trail. While you are visible, the estimate is anchored
-to your current center. During loss it extrapolates at constant image velocity
-for at most **1.5 seconds**, then expires. It needs at least three consecutive
-verified samples within its recent window to estimate nonzero velocity; otherwise
-velocity stays zero. Future trajectory polylines and prediction-driven map target
-updates are **not implemented**.
+Iteration 2 adds a green observation trail and dashed blue future positions at
++0.25/+0.5/+1 seconds where the **1.5-second total horizon** permits. Magenta
+marks the current estimate and heuristic search region, not a confidence interval.
+The default `gap_tolerant` fit uses up to 1 second of accepted observations,
+bridging timestamp gaps of at most 0.3 seconds. Select `baseline` under Real model
+settings for the original 0.5-second consecutive-frame fit. Both need three
+samples spanning 0.05 seconds for velocity; otherwise they hold position.
+Longer fitting may lag turns: compare forecast error against hold-last rather
+than assume improvement. Image predictions never update the supplied map target.
 
 A tracker ID never replaces OSNet verification. The server captures the camera;
 this does not use browser `getUserMedia`. Keep **one Uvicorn worker** and one
@@ -247,7 +249,7 @@ Start here rather than reading every file in the repository:
 | 1b | [web/app.py](peekabot/web/app.py), [pipeline.js](peekabot/web/static/pipeline.js) | Guarded HTTP endpoints → frame-matched browser rendering/clicks; [video.py](peekabot/recovery/video.py) remains the standalone alternative |
 | 2 | [identity_bridge.py](peekabot/recovery/identity_bridge.py): `enroll`, `update` | How actual verifier results become supervisor evidence and approved motion samples |
 | 3 | [motion_bridge.py](peekabot/recovery/motion_bridge.py): `update`, `set_stationary` | Observation-only history, expiry, stationarity reset, and explicit pixel metadata |
-| 4 | [motion.py](peekabot/tracker/motion.py): `predict_motion` | Colin's line fit over up to 0.5 s of uninterrupted observations; prediction expires after 1.5 s |
+| 4 | [motion.py](peekabot/tracker/motion.py): `predict_motion` | Selectable baseline/short-gap line fits; future offsets share a 1.5 s lifetime |
 | 5 | [controller.py](peekabot/recovery/controller.py): `_maybe_plan`, `acknowledge`, `set_camera` | Planning, route versions, measured pose changes, and operator arrival guards |
 | 6 | [machine.py](peekabot/state_machine/machine.py): `observe`, `_advance`, `request_replan` | Confirmation streaks, silence/loss deadlines, and transitions |
 | 7 | [viewpoints.py](peekabot/recovery/viewpoints.py), [planning.py](peekabot/recovery/planning.py), [geometry.py](peekabot/recovery/geometry.py) | Candidate ranking, four-neighbour A*, inflated-obstacle clearance, and line of sight |
@@ -261,7 +263,7 @@ bridges, native orchestration/overlay, shared logging, annotation tool, and
 connection tests. The browser follow-up adds a shared session worker, token-matched
 JPEG transport, browser enrollment/reference/evidence/prediction controls, and
 unit/HTTP/Chromium tests. The identity backend has a small explicit-CPU import fix;
-Colin's predictor remains unchanged. See [merge notes](docs/recovery/LOCAL_INTEGRATION.md).
+Colin's original fit remains selectable; iteration 2 adds the bounded short-gap policy. See [merge notes](docs/recovery/LOCAL_INTEGRATION.md).
 
 ## Python API map
 
@@ -380,7 +382,9 @@ optional installed command is `peekabot-metrics` after reinstalling the project.
 Do a **10-second webcam/review practice run** before collecting data. Automated
 codec/annotation tests use synthetic inputs and do not establish real identity
 accuracy. Forecast evaluation requires finalized continuous-visibility labels;
-it does not add a future-path display or change the predictor.
+it compares logged velocity with independent future boxes and hold-last.
+`--motion-policy baseline|gap_tolerant` selects the algorithm; `--policy` only
+labels the report group. See [iteration comparison steps](docs/recovery/ITERATIONS.md).
 
 ## Tests
 
@@ -432,7 +436,7 @@ Use one acquisition client at a time.
 
 | Verified | Still needs validation / implementation |
 | --- | --- |
-| **188 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
+| **Baseline integration: 188 Python tests passed**, 1 opt-in browser test skipped by default; one TestClient deprecation warning | Real recorded-video identity/occlusion recovery: no recording exists yet |
 | Actual Chromium dashboard test passed with a synthetic source: enrollment/reference/predictions/clear/stop/simulation | Real selected-person recognition and physical recovery in the browser |
 | Real OSNet CPU warmup and checkpoint checksum passed | Similarity/freshness calibration on project footage |
 | Real HTTP camera smoke: **3 real 1920×1080 frames**, detector OK; token-matched JPEG and Stop cleanup passed | No target was enrolled in that smoke run: identity NOT_ENROLLED, predictions null |
@@ -447,6 +451,8 @@ or end-to-end physical recovery claim is included.
 
 **Next validation input:** a stationary-camera recording with a selected target,
 occlusion, distractors, and reappearance.
+
+Current iteration-specific gates: [ITERATIONS.md](docs/recovery/ITERATIONS.md).
 
 Further reading: [exact startup/provenance](docs/recovery/IDENTITY_MOTION_STARTUP.md)
 · [recovery architecture](docs/recovery/ARCHITECTURE.md)

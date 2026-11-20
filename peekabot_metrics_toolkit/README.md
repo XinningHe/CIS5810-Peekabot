@@ -162,11 +162,23 @@ Use a separate `continuous` trial where the target stays visible and the camera 
 
 This freezes each recorded anchor position/velocity, extrapolates to the closest frame near the requested horizon (default tolerance 0.1 s), and compares against the independent future box centre. It also compares **hold last position**. Future observations never enter the anchor forecast. A finalized **continuous** review is required, with valid boxes; unfinished or malformed reviews are rejected. Every intermediate frame must be labelled visible and declared stationary. It writes `forecast_pairs.csv` and `forecast_summary.csv`.
 
+Iteration 2 adds FDE (endpoint error), ADE (mean error over independently boxed
+future samples), corresponding hold-last errors, labeled-point counts and eligible
+pair fraction. Both methods use identical anchors/endpoints. Eligibility is counted
+before checking prediction availability. Actual horizon plus anchor missing time
+must remain <=1.5 seconds. Compare paired rows on `anchor_frame`, `target_frame`
+and requested horizon across policies; different coverage must not silently change
+the comparison set. ADE uses labeled samples, not an inferred continuous trajectory.
+
 This is a synthetic-withholding diagnostic of the current constant-velocity predictor. It does not rerun the whole pipeline with actual missing frames, does not prove real hidden-motion accuracy, and is not a LaSOT/CVPR benchmark score. Diagonal-normalized centre error is a custom diagnostic, not the standard normalized-precision curve. Forecast pairs from one clip are correlated; do not treat each pair as an independent experimental trial.
 
 ## Initial recording protocol
 
 Record three repeats for each condition: `continuous`, `short_occlusion`, `long_occlusion`, `reversal`, `distractor_absence`. Keep camera, scene, lighting, target and configurations consistent. For `continuous`, omit loss/reappearance markers; set evaluation start/end. For no-return distractor trials, mark `l`, then `x`, and keep recording for the declared deadline.
+
+`--policy` names a report group only. Iteration 2 adds actual algorithm selection
+with `--motion-policy baseline` or `--motion-policy gap_tolerant` (default).
+Use distinct labels and preserve matching source/enrollment/independent labels.
 
 Useful durations: a few seconds of stable visible tracking before each loss, the designed occlusion, and a few seconds after successful return. Do not change thresholds between baseline repeats. Use a distinct `--policy` name after implementing a new method. Replay can compare passive perception, while camera-action benefits require fresh matched live trials.
 
@@ -181,7 +193,8 @@ python3 -m unittest discover -s peekabot_metrics_toolkit/tests -v
 ```
 
 The delivered 18 tests were verified before integration. Version **1.0.1** now
-has **26 standard-library tests plus one optional native/codec integration test**.
+originally had **26 standard-library tests plus one optional native/codec integration test**.
+Current iteration gates are in [ITERATIONS.md](../docs/recovery/ITERATIONS.md).
 They cover replay clocks, current evidence versus stale TRACK, recovery/return
 and false confirmations, censoring, incomplete/sampled/second-loss review,
 forecast validation, missing enrollment, blank logs, environment/settings fingerprints, import-path
@@ -205,8 +218,9 @@ manual judgement/drawn boxes, never copied from the system's decisions.
 
 - `baseline_runs/` and `baseline_reports/` are ignored by Git and Docker. Keep
   alternative output roots out of source control too; raw footage is not code.
-- The algorithms in `peekabot/` are unchanged. This passive recorder calls the
-  native client, not the browser worker, and requires no server to be running.
+- The recorder does not train or modify algorithms. It calls the current branch
+  native client, not the browser worker; no server is needed. Iteration 2 changes
+  the default motion fit while preserving selectable baseline behavior.
 - Runtime initialization/cleanup failures remain failed trials. Generated
   recordings and human labels must not be silently treated as successful runs.
 - A trial without exactly one target enrollment is unscored, not a valid failed

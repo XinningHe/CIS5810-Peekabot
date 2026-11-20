@@ -336,7 +336,7 @@ Keep original-image pixels separate from supplied world-map metres.
 ### `MotionObservationBridge.__init__`
 
 ```python
-def MotionObservationBridge.__init__(self, log, *, stationary=False)
+def MotionObservationBridge.__init__(self, log, *, stationary=False, policy='gap_tolerant')
 ```
 
 Disable prediction unless the operator declares a stationary camera.
@@ -794,6 +794,7 @@ detector_config: str = 'configs/detector_baseline.yaml'
 identity_config: str = 'configs/identity_baseline.yaml'
 device: Literal['cpu', 'auto', 'mps'] = 'cpu'
 stationary: StrictBool = False
+motion_policy: Literal['baseline', 'gap_tolerant'] = 'gap_tolerant'
 ```
 
 Explicitly start a server-side source with real inference and a fresh log.
@@ -1038,6 +1039,7 @@ detector_config: str = 'configs/detector_baseline.yaml'
 identity_config: str = 'configs/identity_baseline.yaml'
 device: str = 'cpu'
 stationary: bool = False
+motion_policy: str = 'gap_tolerant'
 ```
 
 Local source/model paths; supplied metric scene never comes from pixels.
@@ -2039,10 +2041,22 @@ See enclosing class contract.
 ### `predict_motion`
 
 ```python
-def predict_motion(history, t_capture_ns: int) -> MotionPrediction | None
+def predict_motion(history, t_capture_ns: int, policy: str='baseline') -> MotionPrediction | None
 ```
 
 Predict from the latest uninterrupted observations (oldest first).
+
+### `fit_samples`
+
+```python
+def fit_samples(history, policy='baseline')
+```
+
+Newest-first samples, bounded by time and a maximum observation gap.
+
+Gap-tolerant mode accepts skipped frame IDs, never a gap longer than 0.3s.
+Its 1s window supports sparse accepted observations; the baseline uses 0.5s
+and consecutive IDs exactly as before. No prediction becomes a sample.
 
 ## peekabot/tracker/target_memory.py
 

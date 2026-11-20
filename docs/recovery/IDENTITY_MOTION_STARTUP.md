@@ -21,7 +21,8 @@ working tree. Integrated the actual source and tests from:
 | Requested identity work (Git author XinningHe) | origin/feature/identity-verification | 1343c261458b0b484ed44eb76685f5888c429b53 |
 | Colin's predictor | origin/colin/motion-prediction | 10be0ba161bf661dab4ae6a6951b1dd88a158965 |
 
-No missing module was recreated. The predictor is byte-for-byte branch source.
+No missing module was recreated. The original predictor fit is retained as
+`baseline`; iteration 2 adds the default bridge policy `gap_tolerant`.
 The identity source has one compatibility adjustment: explicit CPU device
 resolution returns before importing torch. Actual OSNet extraction still
 requires torch and torchreid. This lets the upstream injected-extractor CPU
@@ -45,9 +46,10 @@ The compatible TargetMemory changes retain its legacy methods.
    history while rebinding is pending. `predict_motion(history, t_capture_ns)`
    consumes dictionaries containing frame ID, timestamp, and center. Its
    `MotionPrediction` contains center, velocity_px_s, seconds_missing, and
-   search_radius_px. The branch fits recent uninterrupted observations over
-   0.5 seconds and stops extrapolating after 1.5 seconds. Predictions never
-   become new observations.
+   search_radius_px. `baseline` fits consecutive observations over 0.5 seconds;
+   `gap_tolerant` fits up to 1 second with timestamp gaps no larger than 0.3 s.
+   Both expire after 1.5 seconds, including additive future forecast offsets.
+   Predictions never become new observations.
 3. `draw_prediction` draws directly on the unscaled original video. Metadata
    explicitly identifies original-image pixels, top-left origin, x right,
    y down, image dimensions, source, and timebase. The overlay rejects a
@@ -68,7 +70,7 @@ declaration, not estimated visual odometry.
 
 ## Startup in this working tree
 
-Run from `/Users/viru/Desktop/CIS5810-Peekabot`. `.venv` is the Python 3.13
+**Local setup example:** run from `/Users/viru/Desktop/CIS5810-Peekabot`. `.venv` is the Python 3.13
 web/test/video environment. `.venv-runtime` is Python 3.11, created using
 `/usr/local/Caskroom/miniconda/base/envs/cis5810-p7/bin/python -m venv --system-site-packages .venv-runtime`.
 It inherits torch 2.2.2, torchvision 0.17.2, NumPy 1.26.4, and OpenCV 4.11.0.
@@ -182,4 +184,5 @@ not label their own recovery decisions as ground-truth success.
 
 Rerun tests with `.venv-runtime/bin/python -m pytest`. Tests serving local HTTP
 need local socket access. Pytest uses importlib mode because upstream identity
-and detector tests have overlapping filenames. No commit or push was made.
+and detector tests have overlapping filenames. The historical gates above
+precede iteration 2; current checks are in [ITERATIONS.md](ITERATIONS.md).

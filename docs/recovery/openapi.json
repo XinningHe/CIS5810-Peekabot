@@ -726,6 +726,15 @@
             "type": "boolean",
             "title": "Stationary",
             "default": false
+          },
+          "motion_policy": {
+            "type": "string",
+            "enum": [
+              "baseline",
+              "gap_tolerant"
+            ],
+            "title": "Motion Policy",
+            "default": "gap_tolerant"
           }
         },
         "additionalProperties": false,

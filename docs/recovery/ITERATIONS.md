@@ -96,3 +96,10 @@ Adversarial review fixes: lock the active policy control and show the actual
 policy; reject offline endpoints beyond the model's total 1.5-second lifetime.
 The policy survives Clear. Regression gate: 37 tests passed, one browser opt-in
 skipped; JavaScript checks passed. No recordings or generated artifacts are committed.
+
+Final iteration 2 suite after the horizon regression: **192 passed, 1 opt-in
+browser test skipped**, one TestClient deprecation warning. Actual Chromium
+passed separately with an explicit synthetic source. The untouched baseline
+metrics script also passed the current native recording/review/scoring/forecast
+gate using synthetic perception and real codecs. Real selected-person webcam
+identity, physical recovery and Docker runtime remain unvalidated.
