@@ -91,3 +91,8 @@ policies by joining `anchor_frame`, `target_frame` and requested horizon in
 passed separately. The untouched metrics script from `0efafd1` also completed
 record/review/score/forecast with the current native loop and real codecs using
 explicit synthetic perception. No physical accuracy improvement is claimed.
+
+Adversarial review fixes: lock the active policy control and show the actual
+policy; reject offline endpoints beyond the model's total 1.5-second lifetime.
+The policy survives Clear. Regression gate: 37 tests passed, one browser opt-in
+skipped; JavaScript checks passed. No recordings or generated artifacts are committed.

@@ -71,8 +71,9 @@ function renderPipeline(data) {
   element("pipeline-start").disabled = !!occupied;
   element("pipeline-stop").disabled = !occupied || p.status === "stopping";
   element("pipeline-clear").disabled = !running || !data.target_id;
-  for (const id of ["source-kind", "camera-index", "recording-path", "checkpoint", "inference-device"])
+  for (const id of ["source-kind", "camera-index", "recording-path", "checkpoint", "inference-device", "motion-policy"])
     element(id).disabled = !!occupied;
+  if (occupied) element("motion-policy").value = p.motion_policy || p.prediction?.policy || "gap_tolerant";
   element("camera-moving").disabled = !running;
   element("camera-stationary").disabled = !running;
   element("pipeline-error").textContent = p?.error || "";
@@ -100,7 +101,7 @@ function renderPipeline(data) {
     `Center (${prediction.center.map(v => v.toFixed(1)).join(", ")}) px · velocity (${prediction.velocity_px_s.map(v => v.toFixed(1)).join(", ")}) px/s` :
     "No current prediction: awaiting verified observations, camera moving, or estimate expired.";
   element("prediction-details").textContent = prediction ?
-    `Gap ${prediction.seconds_missing.toFixed(2)} s · ${p.prediction.reason || "baseline"} · ${p.prediction.sample_count ?? "?"} fit samples · heuristic search radius ${prediction.search_radius_px.toFixed(1)} px` :
+    `${p.prediction.policy || "baseline"} · gap ${prediction.seconds_missing.toFixed(2)} s · ${p.prediction.reason || "baseline"} · ${p.prediction.sample_count ?? "?"} fit samples · heuristic search radius ${prediction.search_radius_px.toFixed(1)} px` :
     `Reason: ${p?.prediction?.reason || "no verified history"}. No metric map conversion.`;
   element("stationary-summary").textContent = p?.stationary ?
     "Operator declares camera stationary. Declare motion before moving it." :

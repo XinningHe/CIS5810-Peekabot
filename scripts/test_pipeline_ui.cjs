@@ -42,6 +42,7 @@ function render(state) { sandbox.current = state; sandbox.renderPipeline(state);
   assert.equal(element("pipeline-status").textContent, "NOT STARTED");
   assert.equal(element("video").hidden, true);
   render(make("frame-1"));
+  assert.equal(element("motion-policy").disabled, true);
   const oldImage = images.at(-1);
   render(make("frame-2"));
   const image = images.at(-1);

@@ -1115,6 +1115,8 @@ def forecast(args):
                 continue
             k = min(candidates, key=lambda n: abs(times[n] - wanted))
             actual_h = (times[k] - anchor["t_ns"]) / 1e9
+            if actual_h > 1.5:
+                continue  # Nearest-frame tolerance must not extend the model horizon.
             if abs(actual_h - horizon) > args.tolerance:
                 continue
             if any(
@@ -1130,6 +1132,8 @@ def forecast(args):
                 continue
             candidate_counts[horizon] += 1
             if not p or p["seconds_missing"] > 1e-6:
+                continue
+            if p["seconds_missing"] + actual_h > 1.5:
                 continue
             gx, gy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
             # The anchor's velocity and centre are the only runtime inputs.

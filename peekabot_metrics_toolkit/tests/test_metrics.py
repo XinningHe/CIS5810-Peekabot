@@ -471,6 +471,22 @@ class MetricsTests(unittest.TestCase):
                 )
             )
 
+    def test_forecast_tolerance_cannot_extend_horizon(self):
+        self.continuous_review()
+        for event in self.events:
+            event["t_capture_ns"] = 9_000_000_000 + event["frame_id"] * 1_600_000_000
+            event["logged_monotonic_ns"] = event["t_capture_ns"] + 10_000_000
+        self.flush()
+        with contextlib.redirect_stdout(io.StringIO()):
+            m.forecast(
+                SimpleNamespace(session=str(self.folder), horizons=[1.5], tolerance=0.2)
+            )
+        import csv
+
+        with (self.folder / "forecast_summary.csv").open() as stream:
+            row = next(csv.DictReader(stream))
+        self.assertEqual(int(row["pairs"]), 0)
+
     def test_second_occlusion_requires_separate_trial(self):
         labels = self.fixture()
         labels["frames"]["4"].update(visibility="absent", confirmation="wrong")

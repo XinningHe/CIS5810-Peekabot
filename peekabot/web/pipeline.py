@@ -203,6 +203,7 @@ class PipelineSession:
                     reference_token=None,
                     source=config.source,
                     camera=config.camera,
+                    motion_policy=config.motion_policy,
                     stationary=config.stationary,
                     episode_file=self.log.path.name,
                 )
