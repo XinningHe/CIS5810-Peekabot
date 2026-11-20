@@ -382,7 +382,7 @@ def test_input_types_and_resource_run_guards(setup):
     )
 
 
-def test_calibration_obstacle_api_keeps_supplied_planner_target(setup):
+def test_calibration_obstacle_api_keeps_supplied_planner_target(setup, tmp_path):
     client, session, runtimes = setup
     state = start(client, stationary=True)
     assert not state["pipeline"]["spatial"]["available"]
@@ -419,6 +419,29 @@ def test_calibration_obstacle_api_keeps_supplied_planner_target(setup):
         "horizontal_range_m"
     ] == pytest.approx(1.0)
     assert value["scene"]["target"] == {"x": 2.0, "y": 2.4}
+    from peekabot_metrics_toolkit.scene_metrics import score_scene
+
+    truth = tmp_path / "independent-tape.json"
+    truth.write_text(
+        json.dumps(
+            dict(
+                schema="peekabot-scene-truth/1",
+                episode_id=state["pipeline"]["episode_id"],
+                annotator="synthetic test",
+                independent_source="independent known geometry fixture",
+                measurements=[
+                    dict(
+                        measurement_id="test-base",
+                        calibration_id=cal,
+                        horizontal_range_m=1.0,
+                    )
+                ],
+            )
+        )
+    )
+    with session._control:
+        rows, summary = score_scene(session.log.path, truth)
+    assert len(rows) == 1 and summary["range_mae_m"] == pytest.approx(0)
     assert (
         client.post(
             "/api/v1/pipeline/floor",

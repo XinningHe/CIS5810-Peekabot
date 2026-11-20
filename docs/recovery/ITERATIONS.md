@@ -144,3 +144,46 @@ calibration; collect new measurements after repositioning.
 held-out base marking, range display and movement invalidation with a synthetic
 source. Geometry/API/docs gate: 20 passed, one opt-in browser test skipped.
 These are wiring checks, not physical range or real identity accuracy results.
+
+## Score the held-out obstacle range
+
+The old native recorder still collects pixel metrics on either branch. It does
+not run browser floor calibration. For metric scene evaluation, download the
+browser system JSONL after saving a base measurement. Put independent tape
+truth in another file, e.g. `episodes/trial-01.scene-truth.json`:
+
+```json
+{
+  "schema": "peekabot-scene-truth/1",
+  "episode_id": "COPY_EPISODE_UUID_FROM_LOG_OR_UI",
+  "annotator": "your-name",
+  "independent_source": "Held-out tape measurement from camera ground origin to nearest marked base",
+  "measurements": [{
+    "measurement_id": "obstacle-trial-01",
+    "calibration_id": "COPY_CALIBRATION_UUID_FROM_UI",
+    "horizontal_range_m": 1.0
+  }]
+}
+```
+
+The 1.0 above is an example independent answer, never a runtime input. Use the
+actual tape value and matching IDs. Optionally add `base_width_m` when you
+marked two endpoints and measured that same width independently.
+
+```sh
+.venv-runtime/bin/python peekabot_metrics_toolkit/peekabot_metrics.py scene-score episodes/trial-01.system.jsonl --labels episodes/trial-01.scene-truth.json --output baseline_reports/trial-01-range.csv
+```
+
+Outputs: signed/absolute range and width errors per measurement, plus
+`trial-01-range.summary.json` with counts, MAE and RMSE in metres. Repeated IDs,
+missing/mismatched labels, unavailable measurements and obvious calibration-point
+reuse are refused. A false overlap flag does not prove independence: use other
+floor points for calibration and keep the obstacle tape measurement held out.
+Repeated clicks on the same obstacle are not independent trials. This scorer
+does not measure a hidden person's true range, obstacle height or route execution.
+
+3.3 integrated: 52 metrics/session tests passed, one opt-in browser test skipped.
+This includes an actual browser-API measurement log joined to separate truth,
+and stdlib-only CLI scoring. A deliberately wrong 2 m estimate against a 1 m
+label produces 1 m error. The untouched baseline script still completes native
+record/review/score/forecast on iteration 3 using synthetic perception/real codecs.
