@@ -58,4 +58,6 @@ label file; the old image metrics cannot establish metric scene accuracy.
 
 ## Gate results
 
-Implementation gates have not run yet. Results will be recorded here after each gate.
+2.1 integrated: 21 tests passed, 1 opt-in browser test skipped. The real native
+recorder/codec integration, browser session and motion bridge exercised the
+additive contract. Gap-tolerant fit is experimental; baseline remains selectable.
