@@ -1,5 +1,7 @@
 # Run and merge recovery
 
+> **Scope: Original supplied-map service guide.** For current operation, use the [main README](../../README.md).
+
 > This guide describes the original map-service delivery and its legacy
 > operator-approval REST client. For the newer OSNet identity/motion runtime,
 > use [IDENTITY_MOTION_STARTUP.md](IDENTITY_MOTION_STARTUP.md). Current validation

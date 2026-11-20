@@ -2,20 +2,23 @@
 
 This toolkit launches your **existing native video pipeline**, saves the exact raw frames that it processes, helps you review independent ground truth, and maintains trial/group CSV reports. It does not change detection, identity verification, motion prediction or planning algorithms. It does add recording overhead, so use the same instrumentation for every comparison.
 
-Source interfaces inspected: `feature/identity-motion-recovery`, commit `8c0531c235be1f9b3c5f906ae384eea00b31c324`, on 14 November 2026. This is the native `peekabot.recovery.video.run(args, log)` entry point; it does not attach to an already running browser session. Stop the existing camera client before launching this recorder. Use an equivalent checkout containing that interface.
-
 ## Quick start
 
-The toolkit is now included in the repository on **`feature/identity-motion-recovery`**.
-For a new checkout (the default `main` branch does not yet contain this integration):
+The recorder uses the native pipeline, not a running browser session. Stop the
+browser camera before recording. For the current feature set, clone:
 
 ```sh
-git clone --branch feature/identity-motion-recovery https://github.com/XinningHe/CIS5810-Peekabot.git
+git clone --branch feature/iteration3 https://github.com/XinningHe/CIS5810-Peekabot.git
 ```
 
 ```sh
 cd CIS5810-Peekabot
 ```
+
+Use `feature/iteration2` for motion-only development or
+`feature/identity-motion-recovery` for the original integrated baseline. Neither
+iteration is merged into `main`. `--motion-policy` selects the fit on iteration
+branches; `--policy` is a report label.
 
 Use Python 3.11 with OpenCV, torch, torchreid, and the repository's detector/identity
 extras. Follow the [repository setup and model instructions](../README.md#run-it)
@@ -206,8 +209,8 @@ Run the included tests with:
 python3 -m unittest discover -s peekabot_metrics_toolkit/tests -v
 ```
 
-The delivered 18 tests were verified before integration. Version **1.0.1** now
-originally had **26 standard-library tests plus one optional native/codec integration test**.
+The original toolkit had 26 standard-library tests and one optional native/codec
+integration test. Iterations add horizon/coverage regressions and scene-scoring cases.
 Current iteration checks are recorded in [ITERATIONS.md](../docs/recovery/ITERATIONS.md).
 They cover replay clocks, current evidence versus stale TRACK, recovery/return
 and false confirmations, censoring, incomplete/sampled/second-loss review,

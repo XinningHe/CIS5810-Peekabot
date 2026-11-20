@@ -225,7 +225,7 @@ Actual hardware/model/transport smoke, with **no automatic target enrollment**:
 .venv-runtime/bin/python scripts/smoke_browser_pipeline.py --camera 0 --frames 3
 ```
 
-Original browser integration validation: **161 tests passed**, one opt-in Chromium test skipped in
+Historical browser integration validation: **161 tests passed**, one opt-in Chromium test skipped in
 the default suite; the opt-in Chromium test passed separately. JavaScript unit
 and syntax checks passed. The real HTTP camera smoke acquired **three real
 1920×1080 frames**, detector OK, fetched their exact JPEGs, and released capture

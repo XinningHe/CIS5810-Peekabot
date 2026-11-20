@@ -1,5 +1,7 @@
 # Recovery demo interfaces and choices
 
+> **Scope: Legacy standard-library demo interfaces.** For current operation, use the [main README](../README.md).
+
 ## Units and ownership
 
 World points and path costs are metres. Target-facing yaw is radians, measured

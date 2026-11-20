@@ -1,98 +1,37 @@
-# Local integration review
+# Integration provenance
 
-Integrated the delivery from `~/Downloads/Peekabot_Recovery_Integration` after
-reading HOW_TO_APPLY.md and comparing its patch with the working tree.
+| Component | Source |
+| --- | --- |
+| Detector, baseline tracker, supervisor | Repository main at `20ec7d6` |
+| Identity verification | `feature/identity-verification` at `1343c261458b0b484ed44eb76685f5888c429b53` |
+| Motion predictor | `colin/motion-prediction` at `10be0ba161bf661dab4ae6a6951b1dd88a158965` |
+| Browser integration | Incorporated in `8c0531c` |
+| Metrics toolkit integration | `0efafd1` |
 
-## Baseline metrics toolkit (current)
+Recovery geometry/planning and the standard-library demo were retained.
+Integration added a public controller/replanning interface, identity and motion
+bridges, native orchestration, shared episode logs, independent outcome sidecars,
+and the FastAPI map service.
 
-Imported the delivered script, README and 18 tests from the local metrics package,
-then integrated toolkit version 1.0.1 and added validation/packaging regressions.
-The existing perception, tracker, prediction, recovery and UI algorithms are unchanged.
+The identity backend resolves an explicitly requested CPU device before importing
+torch, allowing injected-extractor tests without the full inference stack.
+The original predictor was imported unchanged; iteration 2 retains it as
+`baseline` and adds the selectable short-gap fit. TargetMemory retains its legacy methods
+while accepting verified observations and approved rebinding.
 
-- Full suite: **188 passed**, one optional browser test skipped.
-- Toolkit: 26 stdlib tests plus one real-native-loop/AVI-codec test with synthetic
-  perception and scripted GUI labels. No physical recognition result is claimed.
-- Installed console/module CLI and a clean wheel were tested outside the checkout;
-  score/summary worked without NumPy or OpenCV installed.
-- Native recording saves clean processed frames, overlays, metadata and provenance;
-  independent labels drive scores/forecasts. Missing enrollment, unfinished forecast
-  review, invalid boxes and repeated loss cannot silently count as valid baselines.
-- `baseline_runs/` and `baseline_reports/` are ignored by Git and Docker. No model
-  files, personal footage, labels, result datasets or environments are published.
-- The manual 10-second webcam/review practice remains required before collecting
-  baseline trials. See [toolkit usage](../../peekabot_metrics_toolkit/README.md).
+The browser session reuses those modules with one worker, exact-frame enrollment,
+and shared state/logging. It does not attach to a separately running native client.
+The metrics recorder instruments the native client; it does not record a running
+browser worker or change the perception/planning algorithms.
 
-## Browser UI follow-up (before metrics)
+Use [Setup](IDENTITY_MOTION_STARTUP.md), [Architecture](ARCHITECTURE.md), and
+[Validation](VALIDATION.md) for current operation. Older delivery manifests and
+pre-commit inventories are not setup instructions.
 
-The UI changes are on `feature/browser-pipeline-ui`, based on the already
-committed integration `541b450`. One server-owned pipeline now shares camera,
-real models, identity/motion bridges, controller, map, and episode log with the
-browser dashboard. The standalone native client remains an alternative.
+## Iterations 2 and 3
 
-- **161 Python tests passed**; one opt-in Chromium test skipped by default.
-- Actual Chromium dashboard test passed with an explicit synthetic source.
-- JavaScript frame/selection/prediction guards passed.
-- Real camera/HTTP smoke fetched three 1920×1080 JPEG frames, detector OK,
-  then stopped/released resources. No target enrolled; no physical recovery claim.
-- Recorded-video identity, real selected-target browser recovery, pixel-map
-  calibration, and Docker runtime remain unvalidated.
-- Source and API comments, README architecture/reading guide, OpenAPI and generated
-  interface reference are updated. Logs, weights, environments and screenshots remain local.
-- Implementation was prepared and reviewed before publication. See
-  [BROWSER_UI_INTEGRATION.md](BROWSER_UI_INTEGRATION.md).
-
-## Earlier merge decisions
-
-- Applied compatible patch entries without staging, committing, or pushing.
-- Retained the existing recovery contracts, geometry, planning, and viewpoints:
-  incoming differences were formatting only. Retained their existing tests,
-  which exercise the same cases as the incoming replacements.
-- Extended the existing public recovery exports with RecoveryController.
-- Retained peekabot/demo, its tests, documentation, and smoke script.
-- Added compose.recovery.integration.yaml and scripts/smoke_recovery_map.py
-  for the new REST service, leaving compose.recovery.yaml on the existing demo.
-  Updated the new service documentation, test runner, and Dockerfile accordingly.
-- Scoped Dockerfile.recovery test copies to its existing standard-library tests
-  so incoming pytest tests do not add dependencies to that demo image.
-- Added the controller, tracker bridge, REST map, supervisor replanning,
-  service tests, packaging, integration scripts, and documentation.
-
-## Earlier local validation
-
-- Created .venv and installed the web/test extras (Python 3.13).
-- Full pytest suite: **109 passed**, one TestClient deprecation warning.
-- Live HTTP integration runner: **passed** complete recovery cycle.
-- git diff --check: **passed**.
-- Both Docker Compose configurations: **validated**.
-- JavaScript/UI and optional browser checks: not run; Node is absent.
-- Docker builds/runtime: not run; the Docker daemon is unavailable.
-- Physical webcam and YOLO inference: not exercised.
-
-The files in validation/ shipped with the delivery describe its author's earlier
-checks; the results above describe this merged working tree. Local socket tests
-required execution outside the socket-restricted sandbox.
-
-## Identity and motion follow-up
-
-Integrated the actual identity branch at `1343c261458b0b484ed44eb76685f5888c429b53`
-and motion predictor at `10be0ba161bf661dab4ae6a6951b1dd88a158965` after refreshing
-remote references. Existing recovery work and legacy demo remain available.
-
-- Final Python 3.11 runtime suite: **151 passed**, one TestClient deprecation warning.
-- Identity → supervisor, identity-accepted observations → predictor, and
-  predictions → native video overlay were tested in sequence.
-- Shared episode logging and separate human annotation sidecars are implemented.
-- Existing live HTTP integration still passes; git diff --check passes.
-- Real OSNet checkpoint checksum and CPU warmup passed.
-- CPU webcam smoke run acquired three real 1920×1080 frames with detector OK.
-  No operator target selection occurred: identity NOT_ENROLLED, predictions null.
-- Earlier attempts exposed OS camera authorization and unsupported MPS NMS;
-  the CPU retry succeeded at acquisition. This does not validate selected-person
-  recognition or physical recovery.
-- Real recorded-video validation is pending: the user confirmed no recording
-  currently exists. Synthetic test fixtures were explicitly labeled as such.
-- Supplied map and target remain unchanged; image-to-map calibration is absent.
-
-Exact startup commands, interfaces, environment provenance, and remaining
-blockers are in [IDENTITY_MOTION_STARTUP.md](IDENTITY_MOTION_STARTUP.md).
-No staging, commit, or push was performed.
+Iteration 2 adds bounded short-gap fitting, future overlays and paired forecast
+metrics. Iteration 3 adds measured floor calibration, guarded browser controls,
+manual obstacle-base measurements and separate held-out range scoring. Neither
+changes the supplied planner target or establishes real physical accuracy.
+See [iteration workflow](ITERATIONS.md) and [validation](VALIDATION.md).

@@ -35,7 +35,7 @@ The initial implementation uses the following decisions:
 4. Verification exposes `MATCH`, `MISMATCH`, and `UNKNOWN`, rather than only a boolean.
 5. A returning target is automatically rebound to its new tracker ID after consecutive confirmation.
 6. The reference gallery is updated conservatively and has a fixed maximum size.
-7. No evaluation videos currently exist, so a minimal data-collection protocol is part of this specification.
+7. Evaluate and calibrate with independently labeled project footage; the collection protocol below defines the baseline.
 
 ## 3. Scope
 
@@ -806,7 +806,7 @@ examples/
 
 ## 26. Evaluation data collection plan
 
-Because no evaluation videos currently exist, collect a small reproducible dataset before threshold claims.
+Collect a reproducible, independently labeled dataset before making threshold or accuracy claims.
 
 ### 26.1 Minimum recordings
 
