@@ -96,3 +96,17 @@ Adversarial review fixes: lock the active policy control and show the actual
 policy; reject offline endpoints beyond the model's total 1.5-second lifetime.
 The policy survives Clear. Regression gate: 37 tests passed, one browser opt-in
 skipped; JavaScript checks passed. No recordings or generated artifacts are committed.
+
+## Iteration 3 measurement protocol
+
+The user has no measured calibration yet. Metric estimates must therefore
+start unavailable. Calibration uses floor correspondences measured relative to
+an explicitly supplied camera ground origin. Obstacle marking identifies a
+floor-contact point (or the two floor-contact endpoints of its visible width).
+It is not an automatic obstacle detector or a 3D size measurement.
+
+For the 1 m test: calibrate using other measured points, mark the held-out
+obstacle base, then compare its estimated horizontal floor range with a
+separate 1 m tape label. Do not enter the held-out 1 m answer into calibration.
+A behind-obstacle zone is only a conditional wedge beyond marked endpoints;
+absence alone does not establish occupancy or a lower bound on a person's range.
