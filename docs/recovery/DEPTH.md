@@ -3,7 +3,8 @@
 **Purpose:** click a visible surface, estimate its camera-axis depth, and compute
 optical-centre-to-surface range when matching intrinsics are available. This is
 independent of target enrollment, floor homography and motion stationarity.
-Existing floor measurements remain available as a separate feature.
+Existing floor measurements remain available under **Advanced / experimental floor
+geometry**, collapsed below the recovery controls. Depth does not require opening it.
 
 | Value | Meaning |
 | --- | --- |

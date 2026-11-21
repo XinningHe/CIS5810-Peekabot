@@ -582,8 +582,20 @@ def test_real_browser_pipeline(tmp_path):
                     "Selected person enrolled"
                     in page.locator("#target-summary").inner_text()
                 )
-                assert "unavailable" in page.locator("#spatial-summary").inner_text()
-                page.locator(".spatial-panel summary").click()
+                assert "unavailable" in page.locator("#spatial-summary").text_content()
+                assert not page.locator("#advanced-floor").evaluate("el => el.open")
+                assert page.locator("#floor-points").is_hidden()
+                assert page.locator("#depth-enable").is_visible()
+                page.locator("#advanced-floor > summary").click()
+                page.locator("#floor-calibration-settings > summary").click()
+                page.locator("#collect-floor").click()
+                page.locator("#advanced-floor > summary").click()
+                assert page.locator("#floor-points").is_hidden()
+                with page.expect_response("**/api/v1/pipeline/enroll") as response:
+                    video.click(position={"x": size["width"] * 60 / 240,
+                                          "y": size["height"] * 80 / 160})
+                assert response.value.status == 200
+                page.locator("#advanced-floor > summary").click()
                 page.locator("#floor-points").fill(
                     "[[0,0,0,0],[240,0,4,0],[240,160,4,4],[0,160,0,4]]"
                 )

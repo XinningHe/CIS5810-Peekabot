@@ -62,6 +62,7 @@ function render(state) { sandbox.current = state; sandbox.renderPipeline(state);
   assert.equal(calls.at(-1).body.frame_token, "frame-2");
   assert.equal(calls.at(-1).body.track_id, 1);
   assert.equal(calls.at(-1).body.epoch, "selection-1");
+  element("advanced-floor").open = true;
   await element("collect-floor").onclick();
   const count = calls.length;
   await element("video").onclick({ clientX: 120, clientY: 160 });
@@ -69,6 +70,13 @@ function render(state) { sandbox.current = state; sandbox.renderPipeline(state);
   assert.equal(element("floor-points").value, "[[60,80,null,null]]");
   await element("apply-floor").onclick();
   assert.equal(calls.length, count, "unmeasured/null floor coordinates cannot calibrate");
+  // Collapsing advanced tools restores the actual enrollment click route.
+  element("advanced-floor").open = false;
+  element("advanced-floor").ontoggle();
+  await element("video").onclick({ clientX: 120, clientY: 160 });
+  assert.equal(calls.at(-1).path, "/api/v1/pipeline/enroll");
+  assert.match(element("spatial-click-help").textContent, /Video clicks enroll a person/);
+  element("advanced-floor").open = true;
   await element("cancel-spatial").onclick();
   const calibrated = make("frame-2");
   calibrated.pipeline.spatial = { available:true, calibration:{id:"cal-1", camera_origin_m:[0,0],floor_hull_m:[[0,0],[4,0],[4,4],[0,4]],image_hull_px:[[0,0],[240,0],[240,160],[0,160]],fit_rms_m:0},
@@ -84,6 +92,17 @@ function render(state) { sandbox.current = state; sandbox.renderPipeline(state);
   assert.equal(calls.at(-1).path,"/api/v1/pipeline/obstacle");
   assert.deepEqual(Array.from(calls.at(-1).body.pixels[0]),[60,80]);
   assert.equal(calls.at(-1).body.calibration_id,"cal-1");
+  // Saved geometry survives closing, but draft marks and image overlays do not.
+  element("advanced-floor").open = false;
+  element("advanced-floor").ontoggle();
+  assert.equal(element("base-points").textContent, "No base points collected.");
+  assert.match(element("obstacle-summary").textContent, /1.000 m/);
+  const closedArcs = arcs.length;
+  sandbox.drawSpatialImage(ctx, calibrated.pipeline);
+  assert.equal(arcs.length, closedArcs, "closed floor tools cannot paint draft marks");
+  // Even before the asynchronous toggle event, a closed panel cannot eat clicks.
+  element("collect-floor").onclick();
+  assert.equal(sandbox.handleSpatialClick({}, calibrated.pipeline, {}, {}), false);
   const moving = make("frame-2");
   moving.pipeline.stationary = false;
   moving.pipeline.prediction = null;
