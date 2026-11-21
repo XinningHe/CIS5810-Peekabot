@@ -64,7 +64,10 @@ In **Surface distance**, enable the metric model, choose **Select surface**, the
 click an interior surface point in live video. No target enrollment, stationary
 motion declaration or floor calibration is required. The sampled patch appears on
 its exact source frame. Surface range needs matching intrinsic calibration;
-forward depth can be displayed without it. Stale values disappear. Record attempted
+forward depth can be displayed without it. Valid stale results stay visible as
+**Last frame estimate (STALE)** with age and exact source image; they remain invalid
+for live recording/scoring. Keep the camera and object fixed. The depth input-size
+setting defaults to 364; use 518 for the original baseline. Record attempted
 samples with placement IDs, then export JSONL and label independent tape truth.
 See [depth setup and evaluation](DEPTH.md) for definitions, commands and limitations.
 
