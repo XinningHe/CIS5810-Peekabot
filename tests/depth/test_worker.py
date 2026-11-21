@@ -54,7 +54,12 @@ def test_measure_without_identity_and_stale_values_disappear(tmp_path):
         assert record["range_m"] is None and record["rgb_file"]
         time.sleep(0.12)
         assert w.snapshot()["measurement"]["forward_depth_m"] is None
+        old = w.snapshot()["historical_measurement"]
+        assert old["forward_depth_m"] == 2 and old["frame_id"] == 0
+        assert old["selection_id"] == sid and old["age_s"] > 0.1
         assert not w.record(tmp_path, "placement-1")["valid"]
+        w.select((40, 30), 1)
+        assert w.snapshot()["historical_measurement"] is None
     finally:
         w.stop(2)
     assert not w.alive and w.snapshot()["measurement"] is None

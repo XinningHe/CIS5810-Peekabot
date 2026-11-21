@@ -95,6 +95,25 @@ It undistorts the selected raw pixel with that same K; padded edges are invalid.
 Patch corners are reprojected to raw pixels for exact-frame display. Without K,
 forward depth may appear, but surface range remains unavailable.
 
+## Stationary-object readings and performance
+
+The browser defaults to input size **364**; select **518** to reproduce the original
+model-input baseline. Smaller input may improve CPU latency but must be evaluated
+for accuracy; it is not a demonstrated speed or accuracy improvement. Disable depth
+before changing input size. Recordings retain the actual model input size.
+
+When an otherwise valid result exceeds the 2-second freshness limit, the UI shows
+**Last frame estimate (STALE)** with its age and exact source image. Keep the camera
+and mug fixed when inspecting it. This is historical evidence, not a valid live
+reading: live API numeric fields stay null and recording/scoring still rejects
+stale attempts. Changing selection, restarting, or stopping clears old evidence.
+The additive `pipeline.depth.historical_measurement` snapshot contains the original
+quality-valid estimate, frame/selection identifiers and age only while running. Its
+`valid` flag describes patch quality, not freshness; consumers must use
+`pipeline.depth.measurement` for live decisions. Stopped/reselected sessions expose
+no old historical measurement.
+No intrinsics are needed for forward Z; ray range still requires matching intrinsics.
+
 ## Native Mac dashboard
 
 ```sh

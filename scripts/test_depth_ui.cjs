@@ -14,3 +14,16 @@ assert.equal(calls.at(-1).action,'depth/select');assert.deepEqual(Array.from(cal
 const old=images[0];render({pipeline:{...state.pipeline,depth:{...state.pipeline.depth,stale:true,measurement:{...state.pipeline.depth.measurement,valid:false,forward_depth_m:null}}}});old.onload();assert.equal(element('depth-frame').hidden,true);assert.equal(element('depth-forward').textContent,'Forward depth: unavailable');
 render({pipeline:{...state.pipeline,status:'stopped'}});assert.equal(element('depth-select').disabled,true);
 console.log('PASS: missing intrinsics, stale values/images, click scaling and lifecycle guards');
+const staleLive={...state.pipeline.depth.measurement,valid:false,forward_depth_m:null,reason:'stale',age_s:3};
+const historical={...state.pipeline.depth.measurement,age_s:3};
+render({pipeline:{...state.pipeline,depth:{...state.pipeline.depth,stale:true,measurement:staleLive,historical_measurement:historical}}});
+assert.match(element('depth-forward').textContent,/Last frame estimate \(STALE\): Forward depth: 2.000 m/);
+assert.match(element('depth-quality').textContent,/Not valid for live decisions/);
+assert.equal(element('depth-range').textContent,'Surface range: unavailable');
+images.at(-1).onload();assert.equal(element('depth-frame').hidden,false);
+render({pipeline:{...state.pipeline,status:'stopped',depth:{...state.pipeline.depth,stale:true,measurement:staleLive,historical_measurement:historical}}});
+assert.equal(element('depth-forward').textContent,'Forward depth: unavailable');
+assert.equal(element('depth-frame').hidden,true);
+element('depth-input-size').value='364';element('depth-enable').onclick();
+assert.equal(calls.at(-1).body.input_size,364);
+console.log('PASS: historical stale estimate/exact image, stop clearing, configurable input size');
