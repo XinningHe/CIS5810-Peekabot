@@ -6,7 +6,9 @@ prototype. Recovery generates an observer path to a revealing view of a
 supplied stationary world target. Image predictions do not update that target:
 camera localization is not implemented. Iteration 3 has a separate calibrated
 floor-contact projection, with metric output unavailable before measured
-calibration. It does not feed the planner. No robot control is executed.
+calibration. Its UI is optional and collapsed under **Advanced / experimental
+floor geometry**. Surface depth is a separate optional worker and needs no floor
+calibration. Neither measurement feature feeds the planner. No robot control is executed.
 
 ## Shared browser identity and motion runtime
 

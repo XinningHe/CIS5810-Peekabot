@@ -5,7 +5,7 @@ recovery pipeline, with one controller, supplied map, and episode log.
 Standalone native video and legacy map simulation remain available.
 
 **Current branches:** `feature/iteration2` adds short-gap forecasts;
-`feature/iteration3` adds measured floor calibration and separate spatial views.
+`feature/iteration3` adds surface depth and optional measured-floor tools.
 The original browser integration was based on `541b450`. See [iteration gates](ITERATIONS.md).
 
 ## Start here
@@ -124,9 +124,13 @@ positions and the magenta current estimate/search region. Forecast offsets
 0.05 s for nonzero velocity. Camera stationarity is required. State transitions
 and recognition on reappearance do not establish forecast accuracy.
 
-### Measured floor view
+### Optional measured floor view
 
-Open **Calibrate and mark an obstacle** after declaring stationarity. Collect
+Open **Advanced / experimental floor geometry** below the recovery controls, then
+**Calibrate and mark an obstacle**, after declaring stationarity. Closing the outer
+section cancels floor/base point collection and clears draft base marks, while
+saved measurements remain in the session. Floor overlays are hidden when closed.
+Tracking, image prediction and surface depth need no floor calibration. Collect
 4–32 image/floor correspondences, enter measured floor coordinates and camera
 ground origin, then apply. No metric values appear before calibration. Mark
 one floor-contact point or two base endpoints with a unique measurement ID.
