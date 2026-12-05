@@ -1,8 +1,9 @@
 # Peekabot
 
-Open http://localhost:8000/peekabot. One continuous workspace: live physical camera
-on the left, imported world geometry on the right. No scanning or reconstruction
-controls on this route. Legacy workflows remain at /active-perception.
+Open http://localhost:8000/peekabot. The only served workspace shows the live
+camera, source point cloud and exact Atlas planning map. Both / and
+/active-perception redirect here. Retired frontend assets are not exposed.
+The backend APIs remain available for experiments and tests.
 
 ## External scene contract
 
@@ -20,8 +21,8 @@ and does not establish a measured webcam pose or physical safety.
 The viewport renders the server's RGB point-cloud preview, not a GLB mesh.
 It preserves actual geometry coordinates. A scale is labeled validated only
 when the backend returns metric=true. Z view is model Z, not an inferred floor.
-The live webcam uses the native-resolution independent JPEG stream; analyzed
-frames are available in a separate collapsed inspector. Stop before importing
+The live webcam uses the native-resolution independent JPEG stream; synchronized
+analysis and target selection replace it in the same camera viewport. Stop before importing
 or opening another scene. No target or planned path is fabricated.
 
 ## Extension points
@@ -32,13 +33,13 @@ workspaces.js: composable feature modules (id, label, render(ctx)), returning
 actions/notes, registered in main.js. Localization, belief and planner modules
 can contribute controls and scene.setLayer(...) without navigation or replacing
 the viewports. Keep estimated/assumed poses distinct from measured evidence.
-No backend reconstruction or tracking changes in this UI commit.
+The extension points remain independent of backend inference and geometry.
 
 Run node validation/studio-unit.mjs and node validation/studio-browser.cjs
 (with Playwright and server running). The browser test mocks the implemented
 import contract; physical camera and actual package import need integration tests.
 
-## Stabilization integration staging
+## Historical stabilization baseline (superseded by estimated demonstration below)
 
 The Select target control opens the exact analyzed frame. Click an observed
 person box there; the original run, epoch, frame token and track ID are sent to

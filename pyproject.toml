@@ -33,7 +33,7 @@ web = ["fastapi==0.141.1", "uvicorn==0.52.1"]
 test = ["pytest>=8,<9", "fastapi==0.141.1", "httpx==0.28.1"]
 
 [tool.setuptools.package-data]
-"peekabot.web" = ["static/*"]
+"peekabot.web" = ["static/studio/*"]
 "peekabot_metrics_toolkit" = ["README.md"]
 
 [tool.setuptools.packages.find]

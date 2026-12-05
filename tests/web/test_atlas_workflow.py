@@ -126,17 +126,19 @@ def test_marker_center_from_synthetic_image():
 
 def test_workstation_served_without_atlas_or_models():
     with TestClient(create_app(run_clock=False)) as client:
-        response=client.get("/active-perception")
-        assert response.status_code==200
-        assert "<title>Atlas × Peekabot — Active perception</title>" in response.text
-        assert 'src="/assets/active_perception.js"' in response.text
-        assert client.get("/assets/active_perception.js").status_code==200
+        for alias in ("/", "/active-perception"):
+            response=client.get(alias, follow_redirects=False)
+            assert response.status_code==307
+            assert response.headers["location"]=="/peekabot"
+        assert client.get("/assets/active_perception.js").status_code==404
         studio = client.get("/peekabot")
         assert studio.status_code == 200
         assert "<title>Peekabot</title>" in studio.text
         assert 'id="raw-live"' in studio.text
         assert 'id="world"' in studio.text
+        assert 'id="source-world"' in studio.text
         assert 'src="/assets/studio/main.js"' in studio.text
+        assert 'href="/active-perception"' not in studio.text
         assert client.get("/assets/studio/main.js").status_code == 200
         assert client.get("/api/v1/atlas/status").json()["stage"]=="idle"
         assert client.get("/api/v1/atlas/asset/../../secret").status_code==404

@@ -13,7 +13,10 @@ if(p.endsWith("/pipeline/stop")){s={...s,pipeline_status:"off"};return route.ful
 if(p.endsWith("/state"))return route.fulfill({json:{epoch:0,pipeline:{status:s.pipeline_status,run_id:"camera-test",frame_token:"frame-test",tracks:[],preview_enabled:true,preview:{ready:true,stale:false,width:1920,height:1080}}}});
 if(p.endsWith("/live.mjpg"))return route.fulfill({contentType:"image/png",body:png});
 return route.fulfill({status:404,body:""});});
-await page.goto(process.env.PEEKABOT_URL||"http://localhost:8000/peekabot");await page.waitForFunction(()=>document.querySelector("#connection").dataset.online==="true");
+const url=process.env.PEEKABOT_URL||(process.env.BASE_URL?new URL("/peekabot",process.env.BASE_URL).href:"http://localhost:8000/peekabot");
+for(const alias of ["/","/active-perception"]){const r=await page.request.get(new URL(alias,url).href,{maxRedirects:0});assert.equal(r.status(),307);assert.equal(r.headers().location,"/peekabot");}
+for(const retired of ["index.html","active_perception.html","map.js","pipeline.js"]){const r=await page.request.get(new URL("/assets/"+retired,url).href);assert.equal(r.status(),404);}
+await page.goto(url);await page.waitForFunction(()=>document.querySelector("#connection").dataset.online==="true");
 assert.equal(await page.getByRole("button",{name:/scan webcam|reconstruct|import video/i}).count(),0);assert.equal(await page.locator("nav").count(),0);assert.equal(await page.locator(".source #live").count(),1);assert.equal(await page.locator("#source-world").count(),1);
 await page.locator("#file").setInputFiles({name:"room.zip",mimeType:"application/zip",buffer:Buffer.from("test")});await page.waitForFunction(()=>document.querySelector("#metric").textContent==="Estimated scene");
 await page.evaluate(()=>{window.originalWorld=document.querySelector("#world");});

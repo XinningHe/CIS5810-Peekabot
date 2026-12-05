@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -242,23 +242,21 @@ def create_app(
     app = FastAPI(
         title="Peekabot live pipeline and recovery", version="0.3.0", lifespan=lifespan
     )
-    static = Path(__file__).parent / "static"
-    app.mount("/assets", StaticFiles(directory=static), name="assets")
+    studio = Path(__file__).parent / "static" / "studio"
+    # Mount only the current UI. Historical assets are not web-accessible.
+    app.mount("/assets/studio", StaticFiles(directory=studio), name="studio_assets")
 
     @app.get("/", include_in_schema=False)
-    def ui():
-        """Output: real video/identity/recovery dashboard and separate map simulation."""
-        return FileResponse(static / "index.html")
+    @app.get("/active-perception", include_in_schema=False)
+    def ui_redirect():
+        """Compatibility aliases; Studio is the only application UI."""
+        return RedirectResponse("/peekabot", status_code=307,
+                                headers={"Cache-Control": "no-store"})
 
     @app.get("/peekabot", include_in_schema=False)
     def peekabot_studio():
-        """Serve the modular Peekabot workspace."""
-        return FileResponse(static / "studio" / "index.html")
-
-    @app.get("/active-perception", include_in_schema=False)
-    def active_perception_ui():
-        """Serve the combined Atlas and Peekabot workstation."""
-        return FileResponse(static / "active_perception.html")
+        """Serve the sole Peekabot workspace; always revalidate the entry page."""
+        return FileResponse(studio / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/atlas/status")
     def atlas_status():

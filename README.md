@@ -4,68 +4,30 @@ Peekabot is a CIS 5810 project for selected-person tracking and occlusion recove
 It combines YOLO detection, ByteTrack association, OSNet appearance verification,
 short-term image-motion prediction, and observer path planning.
 
-The browser dashboard shows video, the selected reference, identity evidence,
-predictions, and a recovery map in one session.
-
-**Scope:** predictions use image pixels; planning uses a supplied map and stationary
-target in metres. Optional surface depth and experimental floor measurements remain separate
-from the planner.
-Camera localization is unavailable.
-Routes guide a human carrying the camera; the system does not control a robot.
-
-**Iteration 3 metric depth:** [Surface distance setup and evaluation](docs/recovery/DEPTH.md)
-adds the official indoor Depth Anything V2 Small model to the existing dashboard.
-It is separate from floor calibration. Forward depth needs no floor points; primary
-surface range requires matching camera intrinsics. Physical accuracy is pending.
-Use the [manual test plan](docs/recovery/DEPTH_MANUAL_TEST_PLAN.md) before publication/merge.
-
-## Branches and capabilities
-
-| Branch | Added capability |
-| --- | --- |
-| `feature/identity-motion-recovery` | Integrated identity/recovery baseline and native metrics recorder |
-| `feature/iteration2` | Short-gap motion fitting, observed trails, future forecasts, paired prediction metrics |
-| `feature/iteration3` | Iteration 2 plus monocular surface depth and experimental measured-floor tools |
-
-Both iteration branches are published. They have not been merged into `main`.
-The iteration numbers name development branches, not three proven performance improvements.
+The single browser workspace combines the physical camera, imported source
+point cloud, and exact Atlas planning grid. Estimated camera poses and geometry
+are explicitly unvalidated; recovery paths are advisory, not robot control.
 
 ## Run it
 
-For a fresh checkout, follow [environment and model setup](docs/recovery/IDENTITY_MOTION_STARTUP.md).
-If that setup is complete, run from the repository root:
+Use the existing native runtime and matching Atlas checkout. From the repo root:
 
 ```sh
-.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
+bash scripts/workstation.sh launch
 ```
 
-Open http://localhost:8000:
+Open **http://localhost:8000/peekabot**. The old root and active-perception URLs
+redirect to the same interface.
 
-1. Click **Start real pipeline**, wait for RUNNING, then click a person box.
-   Keep the target visible until VERIFY advances to TRACK.
-2. Keep the camera fixed and click **Camera stationary** to enable prediction.
-3. Occlude and reveal the target; inspect identity evidence and recovery state.
-4. Declare **Camera moving** before moving. Use measured scene geometry and
-   acknowledge waypoints only after reaching them.
-5. Click **Stop camera** to release the source.
+1. Import a Peekabot scene ZIP and prepare its Atlas planning grid.
+2. Place and rotate the camera on a clear cell, adjust height and tilt, confirm.
+3. Start the camera, confirm the visible-feet proxy, and enroll the target.
+4. Record the experiment and inspect the spatial belief and recovery candidates.
+5. Declare camera motion before repositioning, then confirm the new pose.
 
-The [UI and trial walkthrough](docs/recovery/USER_GUIDE.md) explains each display,
-physical guidance, playback, simulation, and recording.
-
-Use one acquisition client at a time. The Python server opens the camera, not
-the browser. The example map is illustrative; it is not a measurement of the room.
-
-For a camera-free map simulation:
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[web,test]'
-.venv/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
-```
-
-Use **Use / reset map simulation**, **Select target**, then **Move to occluded view**.
-Simulation uses map visibility rather than computer vision. It cannot run alongside
-an active camera session. Docker instructions are in the [map-service guide](docs/recovery/INTEGRATION.md).
+See the [current Studio guide](docs/recovery/PEEKABOT_STUDIO.md).
+Other recovery guides may describe historical interfaces; their algorithms,
+backend APIs, and offline validation remain available.
 
 ## Architecture
 
@@ -105,16 +67,9 @@ no larger than 0.3 seconds. The original consecutive-frame fit remains selectabl
 Green trails show observations; blue forecasts show future positions. Missing time
 plus forecast offset never exceeds 1.5 seconds. Motion requires a fixed camera.
 
-**Optional floor experiment:** open **Advanced / experimental floor geometry** below
-the recovery controls, then **Calibrate and mark an obstacle**. It starts collapsed;
-closing it cancels point collection and restores person-selection clicks. Tracking,
-image prediction and surface depth require no floor calibration. The separate floor
-view requires at least four measured floor correspondences
-and a supplied camera ground origin. Mark obstacle contact manually to measure
-horizontal range and base width. No metric estimate appears before calibration.
-Height-based calibration, automatic obstacle reconstruction and metric 3D person
-velocity are not implemented. Monocular surface depth is available separately.
-Conditional regions are heuristic; disappearance does not prove hidden occupancy.
+Legacy depth, floor and map-simulation controls are no longer exposed in the
+current UI. Their backend APIs remain unchanged; see the historical documentation
+for experiments on those interfaces.
 
 [Architecture](docs/recovery/ARCHITECTURE.md) explains ownership and coordinate frames.
 [Iteration walkthrough](docs/recovery/ITERATIONS.md) covers calibration and comparisons.
@@ -143,7 +98,7 @@ the browser does not automatically record video.
 ```sh
 .venv-runtime/bin/python -m pytest
 .venv-runtime/bin/python scripts/run_integration_checks.py
-node scripts/test_pipeline_ui.cjs
+node validation/studio-unit.mjs
 ```
 
 The Python suite uses synthetic inputs for algorithm and integration checks.

@@ -50,9 +50,9 @@ def main() -> int:
                 raise RuntimeError("Service not ready; inspect validation/service.log")
             args = [sys.executable, "scripts/smoke_recovery_map.py", env["BASE_URL"]]
             if "--ui" in sys.argv:
-                args = ["node", "scripts/validate_ui.cjs"]
+                args = ["node", "validation/studio-unit.mjs"]
             if "--browser" in sys.argv:
-                args = ["node", "scripts/validate_browser.cjs"]
+                args = ["node", "validation/studio-browser.cjs"]
             return subprocess.run(args, cwd=root, env=env, timeout=60).returncode
         finally:
             server.terminate()
