@@ -153,6 +153,8 @@ class PipelineSession:
         self._thread = None
         self._stop = Event()
         self.engaged = False
+        self.atlas_pose_generation = 0
+        self.atlas_feet_proxy = False
         self.run_id = self.epoch = ""
         self._frames = OrderedDict()
         self._reference = None
@@ -188,6 +190,8 @@ class PipelineSession:
                 self._frames.clear()
                 self._reference = None
                 self.spatial = SpatialSession()
+                self.atlas_pose_generation += 1
+                self.atlas_feet_proxy = False
                 self._media_time = 0.0
                 self._last_published = None
                 self.log = next_log
@@ -258,6 +262,8 @@ class PipelineSession:
                 **self._view.get("pipeline", {}),
                 **updates,
                 "run_id": self.run_id,
+                "atlas_pose_generation": self.atlas_pose_generation,
+                "atlas_feet_proxy": self.atlas_feet_proxy,
                 "stationary": self.motion.stationary
                 if self.motion
                 else self.config.stationary,
@@ -393,7 +399,7 @@ class PipelineSession:
                     self.log.write("atlas_frame", **frame_evidence(
                         frame, accepted, self.identity.memory.target_uid,
                         stationary=self.motion.stationary,
-                        feet_proxy_enabled=self.spatial.feet_visible,
+                        feet_proxy_enabled=self.spatial.feet_visible or self.atlas_feet_proxy,
                         motion_ns=motion_stamp, source_kind=self.config.source,
                     ))
                     prediction = self.motion.update(
@@ -627,6 +633,8 @@ class PipelineSession:
             self.motion.set_stationary(value)
             self.spatial.history.clear()
             if not value:
+                self.atlas_pose_generation += 1
+                self.atlas_feet_proxy = False
                 self.spatial.invalidate("camera_moving")
             self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
@@ -637,6 +645,8 @@ class PipelineSession:
             self._guard_running(self.run_id, epoch)
             self.controller.set_camera(position)
             self.motion.set_stationary(False)
+            self.atlas_pose_generation += 1
+            self.atlas_feet_proxy = False
             self.spatial.invalidate("camera_pose_changed")
             self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
@@ -647,6 +657,8 @@ class PipelineSession:
             self._guard_running(self.run_id, epoch)
             self.controller.acknowledge(plan_id, waypoint_index)
             self.motion.set_stationary(False)
+            self.atlas_pose_generation += 1
+            self.atlas_feet_proxy = False
             self.spatial.invalidate("camera_pose_changed")
             self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
@@ -661,6 +673,29 @@ class PipelineSession:
                 self._publish()
         finally:
             self._control.release()
+
+    def atlas_localization_frame(self):
+        """Copy the exact fresh frame of the declared stationary physical camera."""
+        with self._control:
+            state = self.snapshot()
+            p = state.get("pipeline", {})
+            self._guard_running(self.run_id, state["epoch"])
+            if p.get("source") != "webcam" or not self.motion.stationary or p.get("frame_stale"):
+                raise ValueError("Require fresh stationary physical webcam")
+            frame = self._frames.get(p.get("frame_token"))
+            if not frame or self.clock()-frame["captured_at"] > 1.0:
+                raise ValueError("No fresh localization frame")
+            return frame["jpeg"], self.run_id, self.config.camera, self.atlas_pose_generation
+
+    def atlas_set_proxy(self, run_id, generation, enabled):
+        """Separate explicit proxy assertion; no duplicate floor homography needed."""
+        with self._control:
+            self._guard_running(run_id, self.epoch)
+            if generation != self.atlas_pose_generation or not self.motion.stationary:
+                raise ValueError("Camera pose invalidated; localize again")
+            self.atlas_feet_proxy = bool(enabled)
+            self.log.write("operator_action", action="atlas_feet_proxy", value=bool(enabled))
+            self._publish()
 
     def jpeg(self, run_id, token, reference=False):
         """Return only a retained frame/reference from the current run."""
