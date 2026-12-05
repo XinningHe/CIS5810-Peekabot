@@ -1,0 +1,255 @@
+"""Local subprocess entry points for the active-perception dashboard.
+
+Run this file with the selected Python interpreter; Atlas is imported only for
+scene operations. No synthetic camera, pose or reconstruction fallback.
+"""
+import argparse
+import json
+from pathlib import Path
+import time
+import uuid
+import numpy as np
+
+
+def write_json(path, value):
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(value, allow_nan=False, indent=2))
+    tmp.replace(path)
+
+
+def calibrate(folder, camera, columns, rows, square):
+    import cv2
+    folder = Path(folder)
+    if not (4 <= columns <= 20 and 4 <= rows <= 20 and .005 <= square <= .2):
+        raise ValueError("Invalid measured checkerboard dimensions")
+    pattern = (columns, rows)
+    obj = np.zeros((columns*rows, 3), np.float32)
+    obj[:, :2] = np.mgrid[0:columns, 0:rows].T.reshape(-1, 2)*square
+    cap = cv2.VideoCapture(camera)
+    points, descriptions = [], []
+    started = time.monotonic()
+    last = 0.
+    size = None
+    try:
+        if not cap.isOpened():
+            raise RuntimeError("Cannot open calibration camera")
+        while len(points) < 18 and time.monotonic()-started < 120:
+            ok, frame = cap.read()
+            if not ok:
+                raise RuntimeError("Camera read failed")
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            h,w = gray.shape
+            if size is not None and size != (w,h):
+                raise ValueError("Camera resolution changed")
+            size = (w,h)
+            found, corners = cv2.findChessboardCornersSB(gray, pattern)
+            if found:
+                xy = corners.reshape(-1,2)/[w,h]
+                # Four normalized corner locations capture translation, scale,
+                # roll and perspective diversity. This is a heuristic, not a
+                # guarantee of well-conditioned calibration.
+                d = xy[[0,columns-1,-columns,-1]].ravel()
+                if (time.monotonic()-last > .65 and
+                        all(np.linalg.norm(d-old)>.10 for old in descriptions)):
+                    points.append(corners.astype(np.float32))
+                    descriptions.append(d)
+                    last = time.monotonic()
+                    print("Calibration view",len(points),"/18",flush=True)
+                cv2.drawChessboardCorners(frame,pattern,corners,found)
+            if time.monotonic()-last > .1 or found:
+                cv2.putText(frame,f"Views {len(points)}/18 - move and tilt board",
+                            (15,35),cv2.FONT_HERSHEY_SIMPLEX,.65,(0,255,0),2)
+                ok, data = cv2.imencode(".jpg",frame)
+                if ok:
+                    tmp=folder/"preview.tmp"
+                    tmp.write_bytes(data.tobytes())
+                    tmp.replace(folder/"preview.jpg")
+        if len(points)<12:
+            raise ValueError("Too few diverse checkerboard views; try again")
+        rms,K,D,_,_ = cv2.calibrateCamera([obj]*len(points),points,size,None,None)
+        if not np.isfinite(rms) or rms>1.5:
+            raise ValueError(f"Calibration fit RMS too high: {rms:.3f}px")
+        write_json(folder/"calibration.json",dict(schema="peekabot-intrinsics/1",
+            camera_key=f"webcam:{camera}",calibration_id=str(uuid.uuid4()),
+            width=size[0],height=size[1],K=K.tolist(),distortion=D.ravel().tolist(),
+            distortion_model="opencv",fit_rms_px=float(rms),views=len(points),
+            checkerboard=dict(columns=columns,rows=rows,square_m=square),
+            validation="training reprojection only"))
+    finally:
+        cap.release()
+
+
+def tag_centers(rgb):
+    import cv2
+    gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
+    dictionary=cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+    detector=cv2.aruco.ArucoDetector(dictionary)
+    corners,ids,_=detector.detectMarkers(gray)
+    found={}
+    if ids is None:
+        return found
+    for ident,quad in zip(ids.ravel(),corners):
+        q=quad.reshape(4,2).astype(np.float32)
+        # Intersection of projected diagonals, not the arithmetic mean.
+        H=cv2.getPerspectiveTransform(np.float32([[0,0],[1,0],[1,1],[0,1]]),q)
+        uv=cv2.perspectiveTransform(np.float32([[[.5,.5]]]),H)[0,0]
+        area=abs(cv2.contourArea(q))
+        if int(ident) in found:
+            raise ValueError("Duplicate marker ID in one image")
+        found[int(ident)]=(uv,area)
+    return found
+
+
+def survey(path):
+    rows=json.loads(Path(path).read_text())
+    fit,held=rows["fit"],rows["holdout"]
+    if len(fit)<6 or len(held)<3 or len(fit)+len(held)>50:
+        raise ValueError("Need >=6 fit and >=3 held-out surveyed tags")
+    ids=[r["id"] for r in fit+held]
+    if any(type(i) is not int or not 0<=i<50 for i in ids) or len(set(ids))!=len(ids):
+        raise ValueError("Unique tag IDs 0–49 required")
+    xyz=np.asarray([r["world_xyz_m"] for r in fit+held],float)
+    if xyz.shape!=(len(ids),3) or not np.isfinite(xyz).all():
+        raise ValueError("Measured tag coordinates required")
+    if np.linalg.matrix_rank(xyz[:len(fit)]-xyz[:len(fit)].mean(0))<3:
+        raise ValueError("Fit markers must span noncoplanar positions")
+    if min(np.linalg.norm(xyz[i]-xyz[j]) for i in range(len(ids)) for j in range(i))<.03:
+        raise ValueError("Surveyed marker centers must be distinct")
+    return rows
+
+
+def align_tags(folder):
+    from atlas.perception.scene import SceneBundle, align, export_ply
+    from atlas.perception.grid import from_scene
+    folder=Path(folder)
+    rows=survey(folder/"survey.json")
+    bundle=SceneBundle.load(folder/"raw.npz")
+    best={}
+    for view,rgb in enumerate(bundle.rgb):
+        for ident,(uv,area) in tag_centers(rgb).items():
+            u,v=map(int,np.rint(uv))
+            if (0<=v<rgb.shape[0] and 0<=u<rgb.shape[1] and
+                    bundle.valid[view,v,u] and area>best.get(ident,(0,None))[0]):
+                best[ident]=(area,dict(view=view,u=u,v=v))
+    anchors={}
+    for group in ("fit","holdout"):
+        missing=[r["id"] for r in rows[group] if r["id"] not in best]
+        if missing:
+            raise ValueError(f"Tags missing or invalid in reconstruction: {missing}")
+        anchors[group]=[dict(best[r["id"]][1],world_xyz_m=r["world_xyz_m"]) for r in rows[group]]
+    write_json(folder/"anchors.json",anchors)
+    metric=align(bundle,anchors)
+    metric.require_metric()
+    metric.save(folder/"metric.npz")
+    export_ply(metric,folder/"room.ply")
+    bounds=json.loads((folder/"bounds.json").read_text())
+    voxels=from_scene(metric,bounds["lower"],bounds["upper"],resolution=bounds["resolution"])
+    voxels.save(folder/"voxels.npz")
+    print(json.dumps(metric.meta["alignment"]),flush=True)
+
+
+def localize_tags(folder, run_id, camera_index):
+    import cv2
+    from atlas.perception.scene import SceneBundle
+    from atlas.perception.capture import calibration
+    from atlas.perception.localize import localize
+    folder=Path(folder)
+    rows=survey(folder/"survey.json")
+    scene=SceneBundle.load(folder/"metric.npz").require_metric()
+    c,K,D=calibration(folder/"calibration.json")
+    if c["camera_key"]!=f"webcam:{camera_index}":
+        raise ValueError("Physical camera differs from calibration")
+    bgr=cv2.imread(str(folder/"localization.jpg"))
+    if bgr is None or bgr.shape[:2]!=(c["height"],c["width"]):
+        raise ValueError("Live camera resolution differs from calibration")
+    detected=tag_centers(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB))
+    groups={}
+    for group in ("fit","holdout"):
+        groups[group]=[dict(world_xyz_m=r["world_xyz_m"],uv=detected[r["id"]][0].tolist())
+                       for r in rows[group] if r["id"] in detected]
+    T,report=localize(K,D,groups["fit"],groups["holdout"])
+    noise=json.loads((folder/"noise.json").read_text())
+    sigmas=[float(noise[k]) for k in ("translation_sigma_m","rotation_sigma_rad","pixel_sigma")]
+    if not np.isfinite(sigmas).all() or min(sigmas)<=0:
+        raise ValueError("Positive experimental uncertainty settings required")
+    write_json(folder/"pose.json",dict(map_id=scene.meta["map_id"],
+        source_id=f"webcam:{run_id}",calibration_id=c["calibration_id"],
+        image_size=[c["width"],c["height"]],K=K.tolist(),distortion=D.tolist(),
+        T_WC=T.tolist(),pose_kind="surveyed_stationary_physical",
+        pose_cov=np.diag([sigmas[0]**2]*3+[sigmas[1]**2]*3).tolist(),
+        pixel_sigma=sigmas[2],localization=report,
+        covariance_status="operator supplied; uncalibrated"))
+
+
+def track(folder, episode, robot_xy, robot_yaw):
+    from atlas.perception.scene import SceneBundle
+    from atlas.perception.grid import VoxelMap
+    from atlas.perception.evidence_runtime import EvidenceSession
+    folder=Path(folder)
+    runtime=EvidenceSession(SceneBundle.load(folder/"metric.npz"),
+        VoxelMap.load(folder/"voxels.npz"),json.loads((folder/"pose.json").read_text()),
+        mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw)
+    with open(episode) as f:
+        f.seek(0,2)
+        while True:
+            pos=f.tell()
+            line=f.readline()
+            if not line.endswith("\n"):
+                f.seek(pos)
+                time.sleep(.025)
+                continue
+            out=runtime.consume(json.loads(line))
+            if out is not None:
+                write_json(folder/"belief.json",out)
+
+
+def preview(folder):
+    from atlas.perception.scene import SceneBundle
+    from atlas.perception.grid import VoxelMap
+    folder=Path(folder)
+    name="metric.npz" if (folder/"metric.npz").exists() else "raw.npz"
+    b=SceneBundle.load(folder/name)
+    stride=max(1,int(np.ceil(np.sqrt(b.valid.size/12000))))
+    mask=b.valid[:,::stride,::stride]
+    pts=b.xyz[:,::stride,::stride][mask][:12000]
+    colors=b.rgb[:,::stride,::stride][mask][:12000]
+    data=dict(points=pts.tolist(),colors=colors.tolist(),metric=name=="metric.npz",
+              cameras=b.T_WC[:,:3,3].tolist(),map_id=b.meta["map_id"])
+    if (folder/"voxels.npz").exists():
+        v=VoxelMap.load(folder/"voxels.npz")
+        clear=v.ground_clearance(.45,.22)
+        if clear.size<=100000:
+            data["grid"]=dict(origin=v.origin[:2].tolist(),resolution=v.resolution,
+                              clear=clear.astype(int).tolist())
+    write_json(folder/"cloud.json",data)
+
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("task",choices=["calibrate","align","localize","track","preview"])
+    p.add_argument("folder")
+    p.add_argument("--camera",type=int,default=0)
+    p.add_argument("--columns",type=int,default=9)
+    p.add_argument("--rows",type=int,default=6)
+    p.add_argument("--square",type=float,default=.025)
+    p.add_argument("--run-id")
+    p.add_argument("--episode")
+    p.add_argument("--robot-xy",type=float,nargs=2)
+    p.add_argument("--robot-yaw",type=float,default=0.)
+    args=p.parse_args()
+    if args.task=="calibrate":
+        calibrate(args.folder,args.camera,args.columns,args.rows,args.square)
+    elif args.task=="align":
+        align_tags(args.folder)
+        preview(args.folder)
+    elif args.task=="localize":
+        localize_tags(args.folder,args.run_id,args.camera)
+    elif args.task=="track":
+        track(args.folder,args.episode,args.robot_xy,args.robot_yaw)
+    else:
+        preview(args.folder)
+
+
+if __name__=="__main__":
+    main()
