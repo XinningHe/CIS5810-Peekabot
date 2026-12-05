@@ -41,7 +41,7 @@
         <p id="pipeline-error" role="alert"></p>
         <details class="model-settings"><summary>Real model settings</summary>
           <label>OSNet checkpoint<input id="checkpoint" value=".venv-runtime/models/osnet_x0_25_msmt17.pth" /></label>
-          <label>Device<select id="inference-device"><option value="cpu">CPU (validated startup)</option><option value="auto">Auto</option><option value="mps">MPS</option></select></label>
+          <label>Device<select id="inference-device"><option value="auto">Auto (MPS on Apple Silicon)</option><option value="cpu">CPU</option><option value="mps">MPS</option><option value="cuda">CUDA</option></select></label>
           <label>Motion fit<select id="motion-policy"><option value="gap_tolerant">Iteration 2 — short-gap fit</option><option value="baseline">Iteration 1 — consecutive frames</option></select></label>
           <p>Requires the inference environment. Missing models or camera errors are shown explicitly; there is no simulated inference fallback.</p>
         </details>
