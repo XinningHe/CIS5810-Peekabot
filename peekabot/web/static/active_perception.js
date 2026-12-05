@@ -92,11 +92,14 @@ function drawMap(){
   const sc=Math.min((w-36)/(nx*r),(h-36)/(ny*r)),ox=(w-nx*r*sc)/2,oy=(h+ny*r*sc)/2;
   function xy(x,y){return [ox+(x-grid.origin[0])*sc,oy-(y-grid.origin[1])*sc];}
   g.save();g.beginPath();g.rect(ox,oy-ny*r*sc,nx*r*sc,ny*r*sc);g.clip();
-  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){g.fillStyle=grid.clear[i][j]?"#3b5351":"#353d48";g.fillRect(ox+i*r*sc,oy-(j+1)*r*sc,r*sc+.3,r*sc+.3);}
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){const occupancy=grid.occupancy?.[i]?.[j];g.fillStyle=occupancy===2?"#92565b":grid.clear[i][j]?"#3b6356":occupancy===1?"#354f50":"#353d48";g.fillRect(ox+i*r*sc,oy-(j+1)*r*sc,r*sc+.3,r*sc+.3);}
   const pose=state.pose;
   if(pose){const t=pose.T_WC,q=xy(t[0][3],t[1][3]);g.fillStyle="#8cceff";g.beginPath();g.arc(...q,5,0,2*Math.PI);g.fill();g.strokeStyle="#8cceff";g.beginPath();g.moveTo(...q);g.lineTo(q[0]+t[0][2]*18,q[1]-t[1][2]*18);g.stroke();}
   const out=state.belief,b=out?.belief;
   if(b){
+    const trail=out.observed_filter_trail||[];
+    g.strokeStyle="#63d9a1";g.lineWidth=1.5;g.beginPath();
+    trail.forEach((v,i)=>{const q=xy(...v.xy);if(i)g.lineTo(...q);else g.moveTo(...q);});g.stroke();
     const q=xy(b.mean[0],b.mean[1]),col=out.status==="OBSERVED"?"#63d9a1":"#ffc46c";
     g.strokeStyle=col;g.fillStyle=out.status==="OBSERVED"?"#63d9a133":"#ffc46c33";g.lineWidth=2;
     g.beginPath();g.ellipse(q[0],q[1],Math.max(.1,b.ellipse95_m[0]*sc),Math.max(.1,b.ellipse95_m[1]*sc),-b.angle_rad,0,2*Math.PI);g.fill();g.stroke();
@@ -136,6 +139,6 @@ function render(){
 }
 async function poll(){
   if(!pending){try{const r=await fetch("/api/v1/atlas/status",{cache:"no-store"});if(!r.ok)throw Error("Status unavailable");state=await r.json();render();}catch(e){el("error").textContent=String(e);}}
-  setTimeout(poll,700);
+  setTimeout(poll,350);
 }
 window.addEventListener("resize",()=>{drawCloud();drawMap();});poll();
