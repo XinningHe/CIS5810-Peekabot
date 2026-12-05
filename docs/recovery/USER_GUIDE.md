@@ -58,19 +58,27 @@ the example's supplied world target, not the moving person's pixel prediction.
 Similarity scores are not probabilities. System TRACK/MATCH is a decision;
 independent review establishes whether the person is correct.
 
-## Visible-surface distance (local metric-depth work)
+## Visible-surface distance (iteration 3)
 
 In **Surface distance**, enable the metric model, choose **Select surface**, then
 click an interior surface point in live video. No target enrollment, stationary
 motion declaration or floor calibration is required. The sampled patch appears on
 its exact source frame. Surface range needs matching intrinsic calibration;
-forward depth can be displayed without it. Stale values disappear. Record attempted
+forward depth can be displayed without it. Valid stale results stay visible as
+**Last frame estimate (STALE)** with age and exact source image; they remain invalid
+for live recording/scoring. Keep the camera and object fixed. The depth input-size
+setting defaults to 364; use 518 for the original baseline. Record attempted
 samples with placement IDs, then export JSONL and label independent tape truth.
 See [depth setup and evaluation](DEPTH.md) for definitions, commands and limitations.
 
-## Calibrated floor measurements (iteration 3)
+## Optional floor experiment (advanced)
 
-1. Fix the camera and declare **Camera stationary**. Open **Calibrate and mark an obstacle**.
+Tracking, prediction and surface depth work without this section. It starts closed
+below the recovery controls. Closing it cancels point collection and draft base
+clicks; saved measurements remain available until invalidated by camera changes.
+
+1. Fix the camera and declare **Camera stationary**. Open **Advanced / experimental
+   floor geometry**, then **Calibrate and mark an obstacle**.
 2. Collect 4–32 floor points, spread left/right and near/far, with at least four
    hull corners enclosing the test area. Enter measured floor X/Y metres for
    every clicked pixel point and the camera's ground X/Y in the same frame.

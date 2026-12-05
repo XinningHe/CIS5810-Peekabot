@@ -8,7 +8,8 @@ The browser dashboard shows video, the selected reference, identity evidence,
 predictions, and a recovery map in one session.
 
 **Scope:** predictions use image pixels; planning uses a supplied map and stationary
-target in metres. Iteration 3 adds a separate calibrated floor view; it does not update the planner.
+target in metres. Optional surface depth and experimental floor measurements remain separate
+from the planner.
 Camera localization is unavailable.
 Routes guide a human carrying the camera; the system does not control a robot.
 
@@ -24,7 +25,7 @@ Use the [manual test plan](docs/recovery/DEPTH_MANUAL_TEST_PLAN.md) before publi
 | --- | --- |
 | `feature/identity-motion-recovery` | Integrated identity/recovery baseline and native metrics recorder |
 | `feature/iteration2` | Short-gap motion fitting, observed trails, future forecasts, paired prediction metrics |
-| `feature/iteration3` | All iteration 2 features plus measured floor calibration, manual base measurements and conditional regions |
+| `feature/iteration3` | Iteration 2 plus monocular surface depth and experimental measured-floor tools |
 
 Both iteration branches are published. They have not been merged into `main`.
 The iteration numbers name development branches, not three proven performance improvements.
@@ -104,10 +105,15 @@ no larger than 0.3 seconds. The original consecutive-frame fit remains selectabl
 Green trails show observations; blue forecasts show future positions. Missing time
 plus forecast offset never exceeds 1.5 seconds. Motion requires a fixed camera.
 
-**Floor controls require `feature/iteration3`.** The separate floor view requires at least four measured floor correspondences
+**Optional floor experiment:** open **Advanced / experimental floor geometry** below
+the recovery controls, then **Calibrate and mark an obstacle**. It starts collapsed;
+closing it cancels point collection and restores person-selection clicks. Tracking,
+image prediction and surface depth require no floor calibration. The separate floor
+view requires at least four measured floor correspondences
 and a supplied camera ground origin. Mark obstacle contact manually to measure
 horizontal range and base width. No metric estimate appears before calibration.
-Height-based calibration, automatic obstacles and 3D depth are not implemented.
+Height-based calibration, automatic obstacle reconstruction and metric 3D person
+velocity are not implemented. Monocular surface depth is available separately.
 Conditional regions are heuristic; disappearance does not prove hidden occupancy.
 
 [Architecture](docs/recovery/ARCHITECTURE.md) explains ownership and coordinate frames.
@@ -144,15 +150,15 @@ The Python suite uses synthetic inputs for algorithm and integration checks.
 Optional Chromium checks, camera smoke commands, and the distinction between
 reported checks and physical evaluation are in [Validation](docs/recovery/VALIDATION.md).
 
-Latest implementation checks at `5c417c1`: **214 Python tests passed**, one
-opt-in browser test skipped; Chromium passed separately with synthetic perception.
-A physical smoke acquired three real 1920×1080 frames without enrollment or
-calibration. These checks do not establish real identity or distance accuracy.
+See [Validation](docs/recovery/VALIDATION.md) for versioned test results and
+remaining webcam, physical recovery, browser/model and Docker limitations.
+Software checks do not establish real identity or distance accuracy.
 
 ## Documentation
 
 | Guide | Contents |
 | --- | --- |
+| [UI cleanup plan](docs/recovery/UI_CLEANUP.md) | Main workflow, optional floor controls, manual review and limits |
 | [Metric surface distance](docs/recovery/DEPTH.md) | Model setup, intrinsics, UI, recording, scoring and CPU replay |
 | [UI and trial walkthrough](docs/recovery/USER_GUIDE.md) | Step-by-step controls, displays, and complete trial workflows |
 | [Iteration comparison and calibration](docs/recovery/ITERATIONS.md) | Policies, measured floor setup, independent range labels and scoring |

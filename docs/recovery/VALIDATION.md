@@ -3,6 +3,19 @@
 This page separates reported branch checks from task performance. Test counts
 describe snapshots, not a benchmark or a guarantee about a different environment.
 
+## Optional-floor UI cleanup
+
+On `feature/ui-floor-cleanup`, based on iteration 3 `db1444d`: **236 Python
+checks passed**, three default opt-in skips; both opt-in Chromium workflows and
+both JavaScript guard scripts passed separately. Chromium verifies that advanced
+floor controls start closed, closing collection restores real enrollment clicks,
+floor calibration/base measurement still works, and depth works independently.
+It uses injected perception/depth and establishes UI wiring, not physical accuracy.
+The existing TestClient deprecation warning remains.
+
+No real webcam, physical recovery, real-model browser/depth performance or Docker
+runtime was revalidated for this cleanup. See the [cleanup plan](UI_CLEANUP.md).
+
 ## Iteration 3 metric-depth validation
 
 Software checks: **236 passed**, three default opt-in skips, existing TestClient
@@ -80,9 +93,10 @@ camera smoke is available as `scripts/smoke_browser_pipeline.py --camera 0 --fra
 - Verify a fresh standalone inference installation and the actual camera/codec/review window.
 
 There is no demonstrated real identity/recovery accuracy in the committed results.
-Iteration 3 provides measured planar floor-contact projection only; its physical
-range accuracy remains unvalidated. Camera localization, general 3D depth and
-moving-target planner integration are not implemented. The example map is supplied geometry, not reconstruction.
+Iteration 3 provides experimental monocular surface depth and optional measured
+planar floor-contact projection; physical range accuracy remains unvalidated.
+Camera localization, metric 3D person velocity and moving-target planner integration
+are not implemented. The example map is supplied geometry, not reconstruction.
 
 Before collecting baseline trials, make a short recording and inspect both
 videos, the event log, and the annotation workflow. Use independent labels and

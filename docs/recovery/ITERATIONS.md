@@ -1,10 +1,10 @@
-# Iterations: motion prediction and calibrated floor measurements
+# Iterations: motion prediction, surface depth and optional floor measurements
 
 | Version | Branch | Scope |
 | --- | --- | --- |
 | Baseline | `feature/identity-motion-recovery` at `0efafd1` | Identity-aware tracking/recovery and native metrics |
 | Iteration 2 | `feature/iteration2` | Short-gap fitting, future overlays and paired forecast metrics |
-| Iteration 3 | `feature/iteration3` | Iteration 2 plus measured floor calibration and scene scoring |
+| Iteration 3 | `feature/iteration3` | Iteration 2 plus surface depth; optional floor calibration and scene scoring |
 
 Both iteration branches are published. Neither has been merged into `main`.
 Development branch labels do not establish measured performance gains. For the
@@ -24,6 +24,10 @@ included tracking trails, a state machine, a supplied-map planner and a REST UI.
 Each module was connected and tested before work moved to the next. Source,
 model and environment requirements are in [Setup](IDENTITY_MOTION_STARTUP.md);
 reported counts and physical limits are in [Validation](VALIDATION.md).
+
+Surface distance is the primary iteration 3 experiment; see [depth setup](DEPTH.md).
+Measured-floor controls are optional, closed by default under **Advanced / experimental
+floor geometry**. Neither feature replaces supplied planner coordinates.
 
 ## Run either iteration
 

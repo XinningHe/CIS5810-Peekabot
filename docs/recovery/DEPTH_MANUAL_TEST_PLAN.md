@@ -15,7 +15,7 @@ Open http://localhost:8000. Use one camera client. [Setup and calibration comman
 - [ ] Without intrinsics, **Surface range stays unavailable**. Forward depth may appear if fresh.
 - [ ] Load matching camera intrinsics. Check range appears; wrong camera/resolution must be refused. Never invent focal length.
 - [ ] Select another point during inference. Previous selections must not appear as current.
-- [ ] Check old results become **STALE**, with numbers hidden after 2 seconds.
+- [ ] Check old results become **STALE** after 2 seconds: only labeled historical values remain; live values stay unavailable.
 - [ ] Record a placement and export JSONL. Check the sample ID, PNG and raw-depth NPZ exist.
 - [ ] Disable depth, stop/restart video, and test recorded-video EOF. Old values must disappear; ordinary tracking must still work.
 - [ ] Try missing weights and a surface/background boundary. Errors/rejections must be explicit, with no fabricated result.

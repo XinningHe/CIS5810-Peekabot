@@ -138,7 +138,7 @@ class DepthWorker:
         return measure_surface(d, sel, self.camera)
 
     def snapshot(self):
-        """Read bounded metadata; stale results retain age/reason but hide numeric values."""
+        """Keep live values freshness-gated and expose valid stale results as history."""
         with self.cv:
             m = self._measurement()
             value = m.json() if m else None
@@ -148,6 +148,7 @@ class DepthWorker:
                 else None
             )
             stale = age is not None and age > self.max_age_s
+            historical = None
             if value:
                 value["age_s"] = age
                 value["raw_pixel"] = list(self.selection["pixel"])
@@ -158,6 +159,9 @@ class DepthWorker:
                     value["raw_patch"] = (
                         self.camera.raw_pixels(corners) if self.camera else corners
                     )
+                # Historical values describe this exact frame, never current geometry.
+                if stale and self.status == "running" and m.valid:
+                    historical = dict(value)
                 if stale or self.status != "running":
                     value.update(
                         valid=False,
@@ -169,6 +173,7 @@ class DepthWorker:
                 status=self.status,
                 error=self.error,
                 measurement=value,
+                historical_measurement=historical,
                 selection=self.selection,
                 age_s=age,
                 stale=stale,

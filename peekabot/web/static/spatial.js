@@ -44,6 +44,8 @@ function renderSpatial(data) {
 
 /** Scale browser clicks into original-image pixels, consuming calibration clicks. */
 function handleSpatialClick(event, shown, canvas, rect) {
+  // Closed experimental tools must never consume ordinary video selection.
+  if (!element("advanced-floor").open) { spatialClickMode = null; return false; }
   if (!spatialClickMode) return false;
   if (!current.pipeline?.stationary || shown.run_id !== current.pipeline.run_id) return true;
   const point = [(event.clientX-rect.left)*canvas.width/rect.width, (event.clientY-rect.top)*canvas.height/rect.height];
@@ -60,6 +62,7 @@ function handleSpatialClick(event, shown, canvas, rect) {
 
 /** Outline measured footprint and draft clicks in the exact displayed image. */
 function drawSpatialImage(ctx, frame) {
+  if (!element("advanced-floor").open) return;
   const polygon = frame.spatial?.calibration?.image_hull_px;
   ctx.strokeStyle = "#69b6ff"; ctx.fillStyle = "#69b6ff";
   if (polygon?.length) { ctx.beginPath(); ctx.moveTo(...polygon[0]); for (const p of polygon.slice(1)) ctx.lineTo(...p); ctx.closePath(); ctx.stroke(); }
@@ -101,6 +104,14 @@ async function spatialInput(operation) {
   element("spatial-error").textContent="";
   try { await operation(); } catch(error) { element("spatial-error").textContent=error.message; }
 }
+/** Closing advanced controls restores person selection without resetting measurements. */
+element("advanced-floor").ontoggle = () => {
+  if (!element("advanced-floor").open) {
+    spatialClickMode = null; spatialBasePoints = [];
+  }
+  // Redraw the cached frame too, so paused video cannot retain hidden overlays.
+  renderPipeline(current || {});
+};
 element("collect-floor").onclick = () => { spatialClickMode="floor"; renderSpatial(current); };
 element("collect-base").onclick = () => { spatialClickMode="base"; spatialBasePoints=[]; renderSpatial(current); };
 element("cancel-spatial").onclick = () => { spatialClickMode=null; renderSpatial(current); };
