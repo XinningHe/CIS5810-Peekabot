@@ -7,7 +7,7 @@ import subprocess
 import sys
 from threading import RLock, Thread
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
 class AtlasWorkflow:
@@ -63,6 +63,30 @@ class AtlasWorkflow:
                 and p.get("atlas_pose_generation")==self.pose_generation
                 and p.get("stationary") is True)
 
+    def saved_scenes(self):
+        # Only sessions created by this workflow are listed. Never accept an
+        # arbitrary filesystem path from a browser.
+        if not self.root.is_dir():
+            return []
+        result=[]
+        for folder in sorted(self.root.iterdir(),key=lambda p:p.stat().st_mtime,reverse=True)[:50]:
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            try:
+                if str(UUID(folder.name))!=folder.name:
+                    continue
+                meta=json.loads((folder/"session.json").read_text())
+                if meta.get("schema")!="atlas-workflow/1":
+                    continue
+                result.append(dict(run=folder.name,completed=meta["completed"]))
+            except (ValueError, OSError, KeyError):
+                continue
+        return result
+
+    def _persist(self):
+        self._json("session.json",dict(schema="atlas-workflow/1",camera=self.camera,
+            completed=sorted(self.completed.intersection({"calibrate","scan","reconstruct","align"}))))
+
     def status(self):
         with self.lock:
             logs=""
@@ -80,6 +104,7 @@ class AtlasWorkflow:
                         status=self.result,busy=self.busy,error=self.error,log=logs,
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
                         pipeline_status=p.get("status","off"),pose_current=pose_current,
+                        saved=self.saved_scenes(),
                         preview=bool(self.folder and (self.folder/"preview.jpg").is_file()),
                         cloud=bool(self.folder and (self.folder/"cloud.json").is_file()),
                         pose=self._read("pose.json") if self.folder and pose_current else None,
@@ -138,6 +163,12 @@ class AtlasWorkflow:
                     self.result="error" if error else ("stopped" if self.cancel else "done")
                     if not error and not self.cancel:
                         self.completed.add(stage)
+                        if stage in ("calibrate","scan","reconstruct","align"):
+                            try:
+                                self._persist()
+                            except OSError as exc:
+                                self.error=str(exc)
+                                self.result="error"
                     if stage=="track":
                         try:
                             self.live.atlas_set_proxy(self.pose_run,self.pose_generation,False)
@@ -187,6 +218,30 @@ class AtlasWorkflow:
                 self.completed.clear()
                 self.pose_run=self.pose_generation=None
                 self.stage,self.result,self.error="idle","idle",None
+                self._persist()
+                return self.status()
+            if task=="load":
+                if self.live.alive:
+                    raise ValueError("Stop live camera before loading a scene")
+                run=body["run"]
+                if not isinstance(run,str) or str(UUID(run))!=run:
+                    raise ValueError("Invalid saved scene ID")
+                if run not in {s["run"] for s in self.saved_scenes()}:
+                    raise ValueError("Saved scene unavailable")
+                folder=self.root/run
+                meta=json.loads((folder/"session.json").read_text())
+                required={"calibrate":["calibration.json"],"scan":["scan/scan.json"],
+                          "reconstruct":["raw.npz","cloud.json"],
+                          "align":["metric.npz","voxels.npz","survey.json","room.ply"]}
+                completed=set(meta["completed"])
+                if not completed.issubset(required) or any(
+                    not (folder/file).is_file() for stage in completed for file in required[stage]):
+                    raise ValueError("Saved scene artifacts missing")
+                self.folder=folder
+                self.camera=int(meta["camera"])
+                self.completed=completed
+                self.pose_run=self.pose_generation=None
+                self.stage,self.result,self.error="idle","loaded",None
                 return self.status()
             if not self.folder:
                 raise ValueError("Create a scene session first")
@@ -265,6 +320,7 @@ class AtlasWorkflow:
                     raise ValueError("Localize this current stationary physical webcam first")
                 (self.folder/"belief.json").unlink(missing_ok=True)
                 self._json("plan.json",dict(robot_xy=None,robot_yaw=0.))
+                self.live.atlas_set_proxy(self.pose_run,self.pose_generation,False)
                 self._launch(task,[[self._interpreter("atlas"),self.worker,task,f,
                     "--episode",str(self.live.log.path.resolve())]])
             else:
