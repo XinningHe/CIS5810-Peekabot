@@ -1,7 +1,7 @@
 name: Active perception baseline (CPU)
 on:
   push:
-    branches: ["feature/atlas-active-3d-perception"]
+    branches: ["feature/atlas-active-3d-perception", "feature/active-perception-e2e"]
   workflow_dispatch:
 permissions:
   contents: read
