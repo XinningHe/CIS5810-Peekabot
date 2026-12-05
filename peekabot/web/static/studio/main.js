@@ -1,4 +1,4 @@
-import {cameraGizmo,inMap,handlePoint,headingAt} from "./pose.js";
+import {cameraGizmo,inMap,handlePoint,headingAt,validPlanningGrid,gridCellAt} from "./pose.js";
 import {SelfEnroll,ExperimentRecorder} from "./session.js";
 import {recoveryView,renderRecovery} from "./recovery.js";
 import {Api,Store,Registry,gates,stageLabel,checkedScene,evidenceMode} from "./core.js";
@@ -8,32 +8,34 @@ import {sceneImport,observe,targetSelection} from "./workspaces.js";
 const el=id=>document.getElementById(id),api=new Api(),store=new Store(api),registry=new Registry().register(sceneImport).register(observe).register(targetSelection);
 let mode=null,lastCloud=undefined,lastRun=undefined,savedKey="",actionKey="",graphicsError="";
 const scene=new Scene(el("world"),msg=>{graphicsError=msg;queueMicrotask(render);}),evidence=new Evidence(el,api,onPipeline);
-const selfEnroll=new SelfEnroll(),recorder=new ExperimentRecorder(el);
+const sourceScene=new Scene(el("source-world"),msg=>{el("source-cloud-state").textContent=msg||"Imported";});sourceScene.configure({grid:false,solid:false,points:true,cameras:false});
+const selfEnroll=new SelfEnroll(),recorder=new ExperimentRecorder(el);let gridAttempt=null,lastTargetRef=null;
 let placement={confirmed:false,draft:null,editing:false},latest=null,autoWorld=false,lastCue="",lastSpatial="",lastRef=null,lastEstimate=null,review=false,dragPose=null;
 function cue(message,speak=true){el("operator-cue").textContent=message;el("operator-cue").hidden=!message;if(message&&message!==lastCue&&speak&&el("voice").checked&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(message));}lastCue=message;}
-function drawPlacement(){const p=placement.draft;if(p&&store.cloud)scene.setLayer("camera-placement",cameraGizmo(p));else scene.removeLayer("camera-placement");el("confirm-pose").disabled=!p;}
+function drawPlacement(){const p=placement.draft;if(p&&store.cloud){scene.setLayer("camera-placement",cameraGizmo(p));el("heading-value").textContent="Heading "+Math.round(p.yaw_deg)+"°";}else scene.removeLayer("camera-placement");el("confirm-pose").disabled=!p||gridCellAt(store.cloud?.planning_grid,[p.x,p.y])!==3;}
 function editPlacement(on){placement.editing=on;scene.edit(on);el("placement").hidden=!on;dragPose=null;if(on)scene.orient(true);}
 function adjustPose(){const p=placement.draft;if(!p)return;p.height=Number(el("pose-height").value);p.pitch_deg=Number(el("pose-pitch").value);p.hfov_deg=Number(el("pose-fov").value);el("height-value").textContent=p.height.toFixed(2)+" m";el("pitch-value").textContent=p.pitch_deg+"°";el("fov-value").textContent=p.hfov_deg+"°";drawPlacement();}
 const mapCanvas=el("world");
-el("place-camera").onclick=()=>{if(!store.cloud?.demo||store.state.busy||store.pending)return;placement.confirmed=false;autoWorld=false;editPlacement(true);drawPlacement();render();};
+el("place-camera").onclick=()=>{if(!validPlanningGrid(store.cloud?.planning_grid,store.cloud?.map_id)||store.state.busy||store.pending)return;placement.confirmed=false;autoWorld=false;editPlacement(true);drawPlacement();render();};
 mapCanvas.addEventListener("pointerdown",e=>{if(!placement.editing||e.button!==0||e.altKey)return;const xy=scene.ground(e.clientX,e.clientY),bounds=store.cloud?.display_geometry?.map_bounds;if(!inMap(xy,bounds))return;mapCanvas.setPointerCapture(e.pointerId);const p=placement.draft,h=p&&handlePoint(p);if(h&&Math.hypot(xy[0]-h[0],xy[1]-h[1])<.24){dragPose="rotate";}else{dragPose="move";placement.draft={x:xy[0],y:xy[1],yaw_deg:p?.yaw_deg??0,height:p?.height??1,pitch_deg:p?.pitch_deg??10,hfov_deg:p?.hfov_deg??75};}adjustPose();});
 mapCanvas.addEventListener("pointermove",e=>{if(!placement.editing||!dragPose||!placement.draft)return;const xy=scene.ground(e.clientX,e.clientY),p=placement.draft;if(!xy)return;if(dragPose==="rotate"){if(Math.hypot(xy[0]-p.x,xy[1]-p.y)>.05)p.yaw_deg=headingAt(p,xy);}else if(inMap(xy,store.cloud?.display_geometry?.map_bounds)){p.x=xy[0];p.y=xy[1];}drawPlacement();});
 for(const id of ["pointerup","pointercancel","lostpointercapture"])mapCanvas.addEventListener(id,()=>dragPose=null);
 for(const id of ["pose-height","pose-pitch","pose-fov"])el(id).oninput=adjustPose;
 el("cancel-pose").onclick=()=>{editPlacement(false);placement.draft=null;placement.confirmed=false;drawPlacement();render();};
-el("confirm-pose").onclick=()=>{if(!placement.draft||store.state.busy)return;placement.confirmed=true;editPlacement(false);recorder.event("pose_confirmed",{map_id:store.cloud?.map_id,placement:{...placement.draft}});cue("Estimated camera pose set");render();};
-function eligibleWorld(s=latest){const p=s?.pipeline;return !!(store.online&&!store.pending&&!store.state.busy&&store.cloud?.demo&&placement.confirmed&&p?.status==="running"&&p.stationary&&p.reference_token&&p.frame_token&&!p.frame_stale&&el("feet-proxy").checked);}
-function startWorld(s=latest){if(!eligibleWorld(s))return;autoWorld=false;const p=s.pipeline,body={task:"demo_track",scene_run:store.state.run,map_id:store.cloud.map_id,run_id:p.run_id,epoch:s.epoch,placement:{...placement.draft},feet_proxy:true};recorder.event("world_start",body);store.run(()=>api.action(body)).then(ok=>{if(!ok)cue("Spatial tracking failed. Check diagnostics.");});}
+el("confirm-pose").onclick=()=>{if(!placement.draft||store.state.busy||gridCellAt(store.cloud?.planning_grid,[placement.draft.x,placement.draft.y])!==3)return;placement.confirmed=true;editPlacement(false);recorder.event("pose_confirmed",{map_id:store.cloud?.map_id,placement:{...placement.draft}});cue("Estimated camera pose set");render();};
+function eligibleWorld(s=latest){const p=s?.pipeline;return !!(store.online&&!store.pending&&!store.state.busy&&store.cloud?.demo&&validPlanningGrid(store.cloud?.planning_grid,store.cloud?.map_id)&&placement.confirmed&&p?.status==="running"&&p.stationary&&p.reference_token&&p.frame_token&&!p.frame_stale&&el("feet-proxy").checked);}
+function startWorld(s=latest){if(!eligibleWorld(s))return;autoWorld=false;const p=s.pipeline,body={task:"demo_track",scene_run:store.state.run,map_id:store.cloud.map_id,grid_id:store.cloud.planning_grid.grid_id,run_id:p.run_id,epoch:s.epoch,placement:{...placement.draft},feet_proxy:true};recorder.event("world_start",body);store.run(()=>api.action(body)).then(ok=>{if(!ok)cue("Spatial tracking failed. Check diagnostics.");});}
 function enroll(candidate){if(store.pending||store.state.busy)return;evidence.invalidateSelection();recorder.event("enroll_requested",candidate);store.run(async()=>{await api.pipeline("enroll",candidate);return api.status();}).then(ok=>{if(ok){evidence.setMode("live");autoWorld=placement.confirmed;cue("Target enrolled. Hold still for verification.");}else cue("Enrollment failed. Try again.");recorder.event("enroll_result",{ok});});}
 function onPipeline(s){
  latest=s;const p=s.pipeline||{},running=p.status==="running";
+ if(p.reference_token&&p.reference_token!==lastTargetRef){lastTargetRef=p.reference_token;lastEstimate=null;review=false;}
  el("self-enroll").disabled=!running||store.pending||store.state.busy;el("stationary").disabled=!running||store.pending;
  el("stationary").textContent=p.stationary?"Declare moving":"Camera stationary";el("start-world").disabled=!eligibleWorld(s);
  if(!running){selfEnroll.cancel();autoWorld=false;cue("");}
  const auto=selfEnroll.step(s,performance.now());if(auto.message)cue(auto.message,!/^Face the camera ·|^Hold still ·/.test(auto.message));if(auto.candidate)enroll(auto.candidate);
  if(autoWorld&&eligibleWorld(s))startWorld(s);
  if(p.run_id&&p.run_id!==lastRef){lastRef=p.run_id;let a=el("episode-link");if(!a){a=document.createElement("a");a.id="episode-link";a.textContent="Full inference log";el("episode-container").append(a);}a.href="/api/v1/pipeline/episode?run_id="+encodeURIComponent(p.run_id);}
- recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft,review}});
+ recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft?{...placement.draft}:null,review}});
  if(recorder.active)recorder.render();
 }
 el("cancel-selection").onclick=()=>{selfEnroll.cancel();evidence.setMode("live");cue("");};
@@ -41,6 +43,9 @@ el("self-enroll").onclick=()=>{if(selfEnroll.until){selfEnroll.cancel();cue("Enr
 el("stationary").onclick=()=>{const p=latest?.pipeline;if(!p?.run_id)return;const stationary=!p.stationary;store.run(async()=>{const current=await api.state();if(current.pipeline?.run_id!==p.run_id)throw Error("Camera changed");await api.pipeline("stationary",{run_id:p.run_id,epoch:current.epoch,stationary});return api.status();}).then(ok=>{if(ok){if(!stationary){placement.confirmed=false;autoWorld=false;placement.draft=null;drawPlacement();}cue(stationary?"Camera stationary declared":"Camera moving. Reposition and set a new pose.");recorder.event("stationarity",{stationary});render();}});};
 el("start-world").onclick=()=>startWorld();el("feet-proxy").onchange=()=>{el("start-world").disabled=!eligibleWorld();};
 el("review").onclick=()=>{review=!review;render();};
+el("source-fit").onclick=()=>sourceScene.fit();
+el("prepare-map").onclick=()=>{if(!store.pending&&!store.state.busy&&store.cloud?.demo)act({task:"demo_grid",scene_run:store.state.run});};
+el("use-viewpoint").onclick=()=>{const q=lastEstimate?.candidate,p=latest?.pipeline;if(!q||store.state.busy||p?.stationary!==false||gridCellAt(store.cloud?.planning_grid,q.xy)!==3)return;placement.confirmed=false;autoWorld=false;placement.draft={x:q.xy[0],y:q.xy[1],yaw_deg:q.yaw_rad*180/Math.PI,height:Number(el("pose-height").value),pitch_deg:Number(el("pose-pitch").value),hfov_deg:Number(el("pose-fov").value)};editPlacement(true);drawPlacement();cue("Historical viewpoint selected. Confirm actual placement after moving.");render();};
 el("record-data").onclick=()=>recorder.start(false);el("record-screen").onclick=()=>recorder.start(true);el("record-stop").onclick=()=>recorder.stop();
 
 function number(id,min,max){const n=el(id).valueAsNumber;if(!Number.isInteger(n)||n<min||n>max)throw Error("Invalid "+id);return n;}
@@ -54,7 +59,7 @@ el("load").onclick=()=>{if(allow().load&&el("saved").value)act({task:"load",run:
 function toggle(b,s,force){const on=force??el(s).hidden;el(s).hidden=!on;el(b).setAttribute("aria-expanded",String(on));}
 el("settings-toggle").onclick=()=>toggle("settings-toggle","settings");el("settings-close").onclick=()=>toggle("settings-toggle","settings",false);el("layers-toggle").onclick=()=>toggle("layers-toggle","layers");document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!el("settings").hidden){toggle("settings-toggle","settings",false);el("settings-toggle").focus();}});
 el("fit").onclick=()=>scene.fit();el("top").onclick=()=>scene.orient(true);el("orbit").onclick=()=>scene.orient(false);for(const id of ["solid","points","cameras","density","size"])el(id).oninput=()=>{scene.configure({solid:el("solid").checked,points:el("points").checked,cameras:el("cameras").checked,density:Number(el("density").value),size:Number(el("size").value)});render();};
-const splitter=el("splitter"),workspace=el("workspace");let split=.5,drag=false;function setSplit(x){split=Math.max(.28,Math.min(.72,x));workspace.style.setProperty("--split","minmax(0,"+split*100+"fr) 8px minmax(0,"+(1-split)*100+"fr)");splitter.setAttribute("aria-valuenow",String(Math.round(split*100)));}setSplit(.5);splitter.onpointerdown=e=>{drag=true;splitter.setPointerCapture(e.pointerId);};splitter.onpointermove=e=>{if(drag){const r=workspace.getBoundingClientRect();setSplit((e.clientX-r.left)/r.width);}};for(const ev of ["pointerup","pointercancel","lostpointercapture"])splitter.addEventListener(ev,()=>drag=false);splitter.onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();setSplit(split+(e.key==="ArrowLeft"?-.03:.03));}};
+const splitter=el("splitter"),workspace=el("workspace");let split=.5,drag=false;function setSplit(x){split=Math.max(.28,Math.min(.72,x));workspace.style.setProperty("--split","minmax(0,"+split*100+"fr) 8px minmax(0,"+(1-split)*45+"fr) minmax(0,"+(1-split)*55+"fr)");splitter.setAttribute("aria-valuenow",String(Math.round(split*100)));}setSplit(.5);splitter.onpointerdown=e=>{drag=true;splitter.setPointerCapture(e.pointerId);};splitter.onpointermove=e=>{if(drag){const r=workspace.getBoundingClientRect();setSplit((e.clientX-r.left)/r.width);}};for(const ev of ["pointerup","pointercancel","lostpointercapture"])splitter.addEventListener(ev,()=>drag=false);splitter.onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();setSplit(split+(e.key==="ArrowLeft"?-.03:.03));}};
 function renderEvidence(s){
   const next=evidenceMode(s,store.online);
   if(next!==mode){evidence.leave();mode=next;}
@@ -73,8 +78,12 @@ function render(){
   const saved=s.saved||[],key=JSON.stringify(saved);
   if(savedKey!==key){const prev=el("saved").value;savedKey=key;el("saved").replaceChildren(new Option("Saved scenes",""),...saved.filter(v=>v.run&&v.completed?.some(stage=>["import_scene","reconstruct"].includes(stage))).map(v=>new Option(v.run.slice(0,8)+(v.completed.includes("import_scene")?" · imported":""),v.run)));if(saved.some(v=>v.run===prev))el("saved").value=prev;}
   el("load").disabled=!a.load||!el("saved").value;el("saved").disabled=!a.load;el("choose").disabled=!a.import;
-  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);placement={confirmed:false,draft:null,editing:false};editPlacement(false);lastEstimate=null;review=false;autoWorld=false;el("solid").checked=!!c?.display_geometry?.cells?.length;el("solid").disabled=!c?.display_geometry?.cells?.length;el("points").checked=!el("solid").checked;scene.configure({solid:el("solid").checked,points:el("points").checked,cameras:el("cameras").checked});}
-  el("place-camera").disabled=!c?.demo||!c?.display_geometry?.map_bounds||store.pending||s.busy;
+  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);sourceScene.setCloud(c?{...c,display_geometry:null,planning_grid:null}:null);placement={confirmed:false,draft:null,editing:false};editPlacement(false);lastEstimate=null;review=false;autoWorld=false;el("solid").checked=false;el("solid").disabled=!c?.display_geometry?.cells?.length;el("points").checked=!!c&&!c.demo;scene.configure({solid:false,points:el("points").checked,cameras:el("cameras").checked});if(c?.demo)scene.orient(true);}
+  const mapReady=validPlanningGrid(c?.planning_grid,c?.map_id);
+  el("source-world-empty").hidden=!(!c?.points?.length);el("source-cloud-state").textContent=c?"Imported":"No scene";el("source-cloud-caption").textContent=c?c.points.length.toLocaleString()+" source preview points":"Source geometry";
+  el("prepare-map").hidden=!c?.demo||mapReady;el("prepare-map").disabled=store.pending||s.busy||["starting","running","stopping"].includes(s.pipeline_status)||!s.runtime?.atlas?.configured;
+  if(c?.demo&&!mapReady&&gridAttempt!==s.run&&store.online&&!el("prepare-map").disabled){gridAttempt=s.run;queueMicrotask(()=>{if(store.state.run===gridAttempt&&!store.pending&&!store.state.busy)act({task:"demo_grid",scene_run:gridAttempt});});}
+  el("place-camera").disabled=!mapReady||!c?.demo||!c?.display_geometry?.map_bounds||store.pending||s.busy;
   const ready=!!c?.points?.length&&!graphicsError;
   el("world-empty").hidden=ready;el("world-tools").hidden=!ready;el("layers-toggle").disabled=!ready;
   el("choose").hidden=!!graphicsError||!!store.pending||!!s.busy;
@@ -82,19 +91,23 @@ function render(){
   el("world-text").textContent=graphicsError?"See diagnostics.":store.pending||store.loading?"":c?"The scene preview contains no points.":"Drop a Peekabot scene package here.";
   el("metric").textContent=c?(c.demo===true?"Estimated scene":c.metric===true?"Metric validated":"Scale unvalidated")+(store.online?"":" · cached"):"No scene";
   el("metric").style.color=c&&c.metric!==true?"var(--warn)":"";
-  el("world-caption").textContent=c?(el("solid").checked?"Simplified occupied geometry":el("points").checked?Math.min(c.points.length,Number(el("density").value)).toLocaleString()+" preview points":"Geometry hidden")+(c.demo===true?" · estimated metres":"")+" · Orbit / pan / zoom":"No geometry";
+  el("world-caption").textContent=mapReady?"Exact Atlas grid · "+c.planning_grid.resolution.toFixed(2)+" m cells · "+c.planning_grid.shape.join(" × "):c?.demo?"Preparing planning representation":c?"Legacy scene":"No planning map";
   // A verified pose must come from the server. An assumed demo pose must not
   // be labeled as measured. No invented target or recovery states.
   const spatial=recoveryView(s,c,store.online);
   el("pose").textContent=s.pose_current?spatial.pose:placement.confirmed?"Assumed · ready":"Unlocalized";
   el("target").textContent=spatial.target||(mode==="live"?evidence.targetLabel:"—");
   el("recovery").textContent=spatial.recovery;
-  if(s.belief?.status==="PREDICTED"&&spatial.layers.length){if(!lastEstimate||s.belief.candidates?.length||!lastEstimate.hasCandidate)lastEstimate={view:spatial,hasCandidate:!!s.belief.candidates?.length};}
+  if(s.belief?.status==="PREDICTED"&&spatial.layers.length){if(!lastEstimate||s.belief.candidates?.length||!lastEstimate.hasCandidate)lastEstimate={view:spatial,hasCandidate:!!s.belief.candidates?.length,candidate:s.belief.candidates?.[0]||null};}
   el("review").disabled=!lastEstimate;el("review").textContent=review?"Return to live belief":"Review last estimate";
-  renderRecovery(scene,review&&lastEstimate?lastEstimate.view:spatial);
+  const shown=review&&lastEstimate?lastEstimate.view:spatial;
+  renderRecovery(scene,shown);
+  const blocker=shown.layers.find(l=>l.id==="occluding-voxel");if(blocker&&c)sourceScene.setLayer("occluding-voxel",blocker);else sourceScene.removeLayer("occluding-voxel");
+  el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!lastEstimate?.candidate||s.busy||latest?.pipeline?.stationary!==false;
+  if(s.belief&&s.run){let a=el("belief-link");if(!a){a=document.createElement("a");a.id="belief-link";a.textContent="Full spatial belief log";el("episode-container").append(a);}a.href="/api/v1/atlas/episode?run="+encodeURIComponent(s.run);}
   if(review&&lastEstimate)el("recovery").textContent="Historical estimate · not live";
   const now=s.belief?.status==="OBSERVED"&&spatial.target==="Observed"?"observed":s.belief?.status==="PREDICTED"&&spatial.target?"predicted":"unknown";
-  if(now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready");else if(now==="predicted")cue("Target occluded. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Review last estimate.");}
+  if(now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready");else if(now==="predicted")cue("Target lost. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Review last estimate.");}
   lastSpatial=now;
   el("runtime").textContent=s.runtime?.atlas?.configured?"Atlas connected":"Atlas runtime unavailable";el("log").textContent=[...(c?.reconstruction?.warnings||[]),s.log||""].filter(Boolean).join("\n");
   renderEvidence(s);

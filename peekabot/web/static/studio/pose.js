@@ -36,3 +36,34 @@ export function solidMesh(g){
  for(const c of g.cells)for(const [n,verts,shade] of faces){if(keys.has(c.map((v,i)=>v+n[i]).join(",")))continue;for(const k of [0,1,2,0,2,3]){p.push(...c.map((v,i)=>g.origin[i]+(v+verts[k][i])*g.resolution));rgb.push(shade*.9,shade*.95,shade);}}
  return {positions:new Float32Array(p),colors:new Float32Array(rgb)};
 }
+
+/** Atlas clearance grid, exact cell extent. Merge only adjacent equal-state
+ * cells along each row; no resampling or classification in the browser. */
+export function validPlanningGrid(g,mapId){
+ return !!(g?.schema==="atlas-planning-grid/1"&&g.map_id===mapId&&typeof g.grid_id==="string"&&g.grid_id.length===64&&Array.isArray(g.origin)&&g.origin.length===3&&g.origin.every(Number.isFinite)&&Number.isFinite(g.resolution)&&g.resolution>0&&Array.isArray(g.shape)&&g.shape.length===2&&g.shape.every(n=>Number.isSafeInteger(n)&&n>0)&&g.shape[0]*g.shape[1]<=250000&&Array.isArray(g.rows)&&g.rows.length===g.shape[0]&&g.rows.every(r=>typeof r==="string"&&r.length===g.shape[1]&&/^[0-3]+$/.test(r)));
+}
+export function gridCellAt(g,xy){
+ if(!g||!xy)return null;const ix=Math.floor((xy[0]-g.origin[0])/g.resolution),iy=Math.floor((xy[1]-g.origin[1])/g.resolution);
+ return ix>=0&&iy>=0&&ix<g.shape[0]&&iy<g.shape[1]?Number(g.rows[ix][iy]):null;
+}
+export function planningMesh(g,mapId){
+ const positions=[],colors=[];
+ if(validPlanningGrid(g,mapId)){
+  const palette=[[.125,.145,.16],[.285,.305,.32],[.47,.42,.34],[.57,.63,.62]],r=g.resolution,o=g.origin;
+  for(let i=0;i<g.shape[0];i++){const row=g.rows[i];for(let j=0;j<row.length;){let end=j+1;while(end<row.length&&row[end]===row[j])end++;
+   const x=o[0]+i*r,x2=x+r,y=o[1]+j*r,y2=o[1]+end*r,z=.005;
+   positions.push(x,y,z,x2,y,z,x2,y2,z,x,y,z,x2,y2,z,x,y2,z);
+   for(let k=0;k<6;k++)colors.push(...palette[Number(row[j])]);j=end;
+  }}
+ }
+ return {positions:new Float32Array(positions),colors:new Float32Array(colors)};
+}
+export function voxelOutline(hit){
+ if(!hit||hit.kind!=="mapped_occlusion_hypothesis"||![hit.lower,hit.upper].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))return null;
+ const lo=hit.lower,hi=hit.upper,p=[],colors=[],col=[.93,.66,.34];
+ if(!lo.every((v,i)=>hi[i]>v))return null;
+ const line=(a,b)=>{p.push(...a,...b);colors.push(...col,...col);};
+ for(const z of [lo[2],hi[2],.035]){const q=[[lo[0],lo[1],z],[hi[0],lo[1],z],[hi[0],hi[1],z],[lo[0],hi[1],z]];for(let i=0;i<4;i++)line(q[i],q[(i+1)%4]);}
+ for(const x of [lo[0],hi[0]])for(const y of [lo[1],hi[1]])line([x,y,lo[2]],[x,y,hi[2]]);
+ return {positions:new Float32Array(p),colors:new Float32Array(colors)};
+}

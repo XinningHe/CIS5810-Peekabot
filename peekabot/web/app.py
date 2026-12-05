@@ -354,6 +354,15 @@ def create_app(
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    @app.get("/api/v1/atlas/episode")
+    def atlas_episode(run: str):
+        try:
+            name, content = atlas.belief_log(run)
+            return Response(content, media_type="application/x-ndjson",
+                headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="{name}"'})
+        except (ValueError,OSError) as exc:
+            raise HTTPException(404,str(exc)) from exc
+
     @app.get("/api/v1/atlas/asset/{name}")
     def atlas_asset(name: str):
         """Serve an allowlisted artifact from the active scene."""

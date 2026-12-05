@@ -55,3 +55,31 @@ implementation and does not execute a recovery candidate.
 Both stabilization tips are merged in integration/active-perception-stabilized;
 the canonical branch remains unchanged pending full paired regression and
 the external-scene pose/tracking contract.
+
+## Estimated demonstration workflow (integration staging)
+
+Import a scene. Studio displays a sampled source point cloud independently
+of the Atlas planning map. The latter is exported by Atlas from the exact
+clearance grid used in path search, with map/grid identity binding and no
+browser-side classification. The original 3D voxel map remains the visibility
+model. Optional coarse 3D obstacle context is display-only. Unknown and
+insufficient footprint clearance are not traversable. A highlighted voxel is
+the first mapped occupied cell on the hypothetical camera-to-belief-mean ray;
+unknown space before an occupied cell prevents attribution. This is not a
+semantic obstacle detector or proof of why a person disappeared.
+
+Place camera, drag heading arrow, adjust height/tilt/FOV, confirm the assumed
+pose, start camera, confirm the feet proxy and enroll a target. Self-enroll
+uses a five-second countdown and three distinct fresh samples of a sole
+observed track. Analysis and target selection replace the native feed in the
+same viewport. Voice cues are optional. Spatial tracking uses the existing
+Atlas filter with estimated pose/intrinsics and identity-approved footpoints.
+Declare moving before moving the Mac; tracking stops and a new pose must be
+confirmed. Review the historical estimate separately from live belief.
+Historical proposals are not current navigation commands. Repositioning
+starts a fresh estimated belief (no cross-pose checkpoint restoration).
+
+Record screen + data requires browser screen-sharing permission; the browser
+exports screen video and UI snapshots on Stop recording. Full inference and
+spatial belief JSONL are separate backend downloads; the UI sample stream is
+not full-rate. Recording is bounded and browser-local until downloaded.

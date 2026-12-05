@@ -2,7 +2,7 @@ const assert=require("node:assert/strict");const {chromium}=require("playwright"
 (async()=>{const browser=await chromium.launch({headless:true});try{
 const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on("pageerror",e=>errors.push(e.message));
 let s={run:null,stage:"idle",completed:[],saved:[],busy:false,pipeline_status:"off",runtime:{atlas:{configured:true}},cloud:false};
-const cloud={points:[[0,0,0],[1,0,0],[0,1,1]],colors:[[255,0,0],[0,255,0],[0,0,255]],cameras:[],metric:false,demo:true};
+const cloud={points:[[0,0,0],[1,0,0],[0,1,1]],colors:[[255,0,0],[0,255,0],[0,0,255]],cameras:[],metric:false,demo:true,map_id:"m",display_geometry:{schema:"peekabot-display-voxels/1",origin:[-1,-1,0],resolution:.2,cells:[[0,0,0]],map_bounds:[[-1,-1,0],[1,1,2]]},planning_grid:{schema:"atlas-planning-grid/1",map_id:"m",grid_id:"a".repeat(64),origin:[-1,-1,0],resolution:1,shape:[2,2],rows:["33","33"]}};
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT9sAAAAASUVORK5CYII=","base64");
 await page.route("**/api/v1/**",async route=>{const p=new URL(route.request().url()).pathname;
 if(p.endsWith("/status"))return route.fulfill({json:s});
@@ -14,7 +14,7 @@ if(p.endsWith("/state"))return route.fulfill({json:{epoch:0,pipeline:{status:s.p
 if(p.endsWith("/live.mjpg"))return route.fulfill({contentType:"image/png",body:png});
 return route.fulfill({status:404,body:""});});
 await page.goto(process.env.PEEKABOT_URL||"http://localhost:8000/peekabot");await page.waitForFunction(()=>document.querySelector("#connection").dataset.online==="true");
-assert.equal(await page.getByRole("button",{name:/scan webcam|reconstruct|import video/i}).count(),0);assert.equal(await page.locator("nav").count(),0);
+assert.equal(await page.getByRole("button",{name:/scan webcam|reconstruct|import video/i}).count(),0);assert.equal(await page.locator("nav").count(),0);assert.equal(await page.locator(".source #live").count(),1);assert.equal(await page.locator("#source-world").count(),1);
 await page.locator("#file").setInputFiles({name:"room.zip",mimeType:"application/zip",buffer:Buffer.from("test")});await page.waitForFunction(()=>document.querySelector("#metric").textContent==="Estimated scene");
 await page.evaluate(()=>{window.originalWorld=document.querySelector("#world");});
 await page.getByRole("button",{name:"Start camera",exact:true}).click();await page.locator("#raw-live").waitFor({state:"visible"});

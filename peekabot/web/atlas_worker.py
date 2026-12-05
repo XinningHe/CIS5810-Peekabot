@@ -210,6 +210,10 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
     runtime=EvidenceSession(scene, voxels, camera,
         mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw,
         max_gap_s=5., prediction_horizon_s=1.5, estimated_demo=estimated)
+    if estimated:
+        display = json.loads((folder/"cloud.json").read_text()).get("planning_grid",{})
+        if display.get("grid_id") != runtime.planning_grid_id:
+            raise ValueError("Planning grid changed; rebuild the displayed map")
     trail=deque(maxlen=120)
     last_uid=None
     checkpoint_path = folder/"world-checkpoint.json"
@@ -322,10 +326,23 @@ def preview(folder, raw_only=False):
     write_json(folder/"cloud.json",data)
 
 
+def demo_grid(folder):
+    """Publish the exact grid used by Atlas, not a browser-derived surrogate."""
+    from atlas.perception.grid import VoxelMap
+    from atlas.perception.planner import planning_grid
+    folder = Path(folder)
+    voxels = VoxelMap.load(folder/"voxels_demo.npz")
+    cloud = json.loads((folder/"cloud.json").read_text())
+    if voxels.map_id != cloud.get("map_id") or cloud.get("demo") is not True:
+        raise ValueError("Imported demo grid identity mismatch")
+    cloud["planning_grid"] = planning_grid(voxels)
+    write_json(folder/"cloud.json",cloud)
+
+
 def main():
     """Dispatch an isolated workstation subprocess command."""
     p=argparse.ArgumentParser()
-    p.add_argument("task",choices=["calibrate","align","localize","track","preview"])
+    p.add_argument("task",choices=["calibrate","align","localize","track","preview","demo_grid"])
     p.add_argument("folder")
     p.add_argument("--camera",type=int,default=0)
     p.add_argument("--columns",type=int,default=9)
@@ -347,6 +364,8 @@ def main():
         localize_tags(args.folder,args.run_id,args.camera)
     elif args.task=="track":
         track(args.folder,args.episode,args.episode_id,args.robot_xy,args.robot_yaw)
+    elif args.task=="demo_grid":
+        demo_grid(args.folder)
     else:
         preview(args.folder,raw_only=args.raw_preview)
 

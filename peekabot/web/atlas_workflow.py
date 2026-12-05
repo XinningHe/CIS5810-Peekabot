@@ -41,7 +41,7 @@ class AtlasWorkflow:
     def blocks_pipeline(self):
         """Prevent live startup during exclusive capture or offline geometry jobs."""
         with self.lock:
-            return self.busy and self.stage in ("calibrate","scan","reconstruct","align","refresh_preview")
+            return self.busy and self.stage in ("calibrate","scan","reconstruct","align","refresh_preview","demo_grid")
 
     def _json(self,name,value):
         """Atomically publish JSON inside the active scene."""
@@ -189,6 +189,21 @@ class AtlasWorkflow:
                         pose=self._read("pose.json") if self.folder and pose_current else None,
                         belief=belief,feet_proxy=p.get("atlas_feet_proxy",False))
 
+    def belief_log(self, run):
+        """Download the latest local belief episode; never accept a path."""
+        with self.lock:
+            if not self.folder or run != self.folder.name:
+                raise ValueError("Scene changed")
+            logs = sorted(self.folder.glob("beliefs-*.jsonl"), key=lambda p:p.stat().st_mtime_ns)
+            if not logs:
+                raise ValueError("No spatial belief log yet")
+            path = logs[-1]
+            with path.open("rb") as f:
+                content = f.read(32*1024*1024+1)
+            if len(content)>32*1024*1024:
+                raise ValueError("Belief log exceeds 32 MiB; use the local file")
+            return path.name, content[:content.rfind(b"\n")+1]
+
     def asset(self,name):
         """Resolve an active-scene artifact to an allowlisted local file."""
         with self.lock:
@@ -248,7 +263,7 @@ class AtlasWorkflow:
                     self.process=None
                     self.error=error
                     self.result="error" if error else ("stopped" if self.cancel else "done")
-                    if not error and not self.cancel and stage!="refresh_preview":
+                    if not error and not self.cancel and stage not in ("refresh_preview","demo_grid"):
                         self.completed.add(stage)
                         if stage in ("calibrate","scan","reconstruct","align"):
                             try:
@@ -436,6 +451,13 @@ class AtlasWorkflow:
                 return self.status()
             if not self.folder:
                 raise ValueError("Create a scene session first")
+            if task=="demo_grid":
+                if "import_scene" not in self.completed or body.get("scene_run") != self.folder.name:
+                    raise ValueError("Import the current estimated scene first")
+                if self.live.alive:
+                    raise ValueError("Stop the camera before preparing the planning map")
+                self._launch(task, [[self._interpreter("atlas"),self.worker,task,str(self.folder)]])
+                return self.status()
             if task=="demo_track":
                 if "import_scene" not in self.completed:
                     raise ValueError("Import an estimated demo scene first")
@@ -455,6 +477,8 @@ class AtlasWorkflow:
                 cloud = self._read("cloud.json")
                 if body.get("map_id") != cloud.get("map_id"):
                     raise ValueError("Map changed; place camera again")
+                if not cloud.get("planning_grid") or body.get("grid_id") != cloud["planning_grid"].get("grid_id"):
+                    raise ValueError("Prepare the current Atlas planning map first")
                 with np.load(self.folder/"voxels_demo.npz", allow_pickle=False) as v:
                     if str(v["map_id"].item()) != cloud["map_id"]:
                         raise ValueError("Imported map identity mismatch")
