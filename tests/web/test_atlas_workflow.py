@@ -283,3 +283,24 @@ def test_estimated_pose_stays_bound_through_temporary_stale_frame(tmp_path):
     assert w._tracking_pose_bound()
     live.p["stationary"]=False
     assert not w._tracking_pose_bound()
+
+
+def test_diagnostic_bundle_exact_map_and_complete_lines(tmp_path):
+    import io
+    import zipfile
+    w=AtlasWorkflow(Live(),tmp_path)
+    run=w.action({"task":"new"})["run"]
+    (w.folder/"voxels_demo.npz").write_bytes(b"exact voxel bytes")
+    (w.folder/"beliefs-test.jsonl").write_bytes(b'{"frame_id":1}\n{"partial":')
+    (w.folder/"trial-test.json").write_text('{"trial_id":"test"}')
+    (w.folder/"unrelated.txt").write_text("not exported")
+    name,content=w.diagnostic_bundle(run)
+    assert name.endswith(".zip")
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        assert z.read("voxels_demo.npz")==b"exact voxel bytes"
+        assert z.read("beliefs-test.jsonl")==b'{"frame_id":1}\n'
+        assert "trial-test.json" in z.namelist()
+        assert "unrelated.txt" not in z.namelist()
+        assert json.loads(z.read("bundle.json"))["included_trials"]==1
+    with pytest.raises(ValueError,match="Scene changed"):
+        w.diagnostic_bundle("../outside")

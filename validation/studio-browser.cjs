@@ -21,6 +21,12 @@ assert.equal(await page.getByRole("button",{name:/scan webcam|reconstruct|import
 await page.locator("#file").setInputFiles({name:"room.zip",mimeType:"application/zip",buffer:Buffer.from("test")});await page.waitForFunction(()=>document.querySelector("#metric").textContent==="Estimated scene");
 await page.evaluate(()=>{window.originalWorld=document.querySelector("#world");});
 await page.getByRole("button",{name:"Start camera",exact:true}).click();await page.locator("#raw-live").waitFor({state:"visible"});
+await page.getByRole("button",{name:"Expand map",exact:true}).click();
+assert.equal(await page.locator("#workspace").evaluate(e=>e.classList.contains("map-focus")),true);
+assert.equal(await page.locator(".source-cloud-pane").isVisible(),false);
+assert.equal(await page.locator("#raw-live").isVisible(),true);
+await page.keyboard.press("Escape");
+assert.equal(await page.locator(".source-cloud-pane").isVisible(),true);
 assert.equal(await page.evaluate(()=>window.originalWorld===document.querySelector("#world")),true);assert.match(await page.locator("#source-caption").textContent(),/1920 × 1080/);
 assert.equal(await page.locator("#actions").getByRole("button",{name:"Import scene",exact:true}).isEnabled(),false);
 await page.getByRole("button",{name:"Stop camera",exact:true}).click();await page.locator("#raw-live").waitFor({state:"hidden"});assert.equal(await page.locator("#raw-live").getAttribute("src"),null);

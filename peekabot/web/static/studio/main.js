@@ -118,6 +118,7 @@ function render(){
   const blocker=shown.layers.find(l=>l.id==="occluding-voxel");if(blocker&&c)sourceScene.setLayer("occluding-voxel",blocker);else sourceScene.removeLayer("occluding-voxel");
   el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!lastEstimate?.candidate||s.busy||latest?.pipeline?.stationary!==false;
   if(mapReady){let a=el("map-link");if(!a){a=document.createElement("a");a.id="map-link";a.textContent="Source preview + planning grid JSON";a.download="peekabot-map.json";el("episode-container").append(a);}a.href="/api/v1/atlas/asset/cloud";a.hidden=false;}else if(el("map-link"))el("map-link").hidden=true;
+  if(s.run&&c?.demo){let a=el("debug-link");if(!a){a=document.createElement("a");a.id="debug-link";a.textContent="Download diagnostic bundle";el("episode-container").append(a);}a.href="/api/v1/atlas/diagnostics?run="+encodeURIComponent(s.run);a.hidden=false;}else if(el("debug-link"))el("debug-link").hidden=true;
   if(s.belief&&s.run){let a=el("belief-link");if(!a){a=document.createElement("a");a.id="belief-link";a.textContent="Full spatial belief log";el("episode-container").append(a);}a.href="/api/v1/atlas/episode?run="+encodeURIComponent(s.run);}
   if(review&&lastEstimate)el("recovery").textContent="Historical estimate · not live";
   const now=s.belief?.status==="OBSERVED"&&spatial.target==="Observed"?"observed":s.belief?.status==="PREDICTED"&&spatial.target?"predicted":"unknown";

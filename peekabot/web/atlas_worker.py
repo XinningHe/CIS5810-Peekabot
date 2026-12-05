@@ -207,6 +207,12 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
     else:
         scene = SceneBundle.load(folder/"metric.npz")
         voxels = VoxelMap.load(folder/"voxels.npz")
+    plan_file=folder/"plan.json"
+    initial_settings=json.loads(plan_file.read_text()) if plan_file.is_file() else dict(robot_xy=robot_xy,robot_yaw=robot_yaw)
+    if estimated:
+        robot_xy,robot_yaw=initial_settings.get("robot_xy"),initial_settings.get("robot_yaw",0.)
+        if robot_xy is None:
+            raise ValueError("Estimated demo requires the confirmed camera XY")
     runtime=EvidenceSession(scene, voxels, camera,
         mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw,
         max_gap_s=5., prediction_horizon_s=1.5, estimated_demo=estimated)
@@ -233,7 +239,25 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
     candidates, plan_time_ns = [], None
     demo_plan = {}
     plan_file = folder/"plan.json"
-    log=folder/("beliefs-"+str(uuid.uuid4())+".jsonl")
+    trial_id=str(uuid.uuid4())
+    log=folder/("beliefs-"+trial_id+".jsonl")
+    if estimated:
+        import hashlib
+        import sys
+        import platform
+        from atlas.perception import demo_search, evidence_runtime, planner, grid, belief, geometry
+        modules=(demo_search,evidence_runtime,planner,grid,belief,geometry)
+        fingerprints={m.__name__:hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in modules}
+        fingerprints["peekabot.atlas_worker"]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        write_json(folder/("trial-"+trial_id+".json"),dict(schema="peekabot-trial/1",
+            trial_id=trial_id,episode_id=episode_id,created_utc_ns=time.time_ns(),
+            start_monotonic_ns=time.perf_counter_ns(),camera=camera,initial_settings=initial_settings,
+            map_id=voxels.map_id,planning_grid_id=runtime.planning_grid_id,
+            voxel_shape=list(voxels.state.shape),voxel_counts={str(i):int((voxels.state==i).sum()) for i in (0,1,2)},
+            python=sys.version,architecture=platform.machine(),source_sha256=fingerprints,
+            policy=dict(short_horizon_s=runtime.prediction_horizon_s,search_expiry_s=runtime.max_gap_s,
+                        filter_q=runtime.filter.q,target_max_speed=demo_search.TARGET_SPEED_M_S,
+                        camera_speed=demo_search.SPEED_M_S,arrival_budget=demo_search.ARRIVAL_BUDGET_S)))
     with open(episode) as f, log.open("x") as record:
         f.seek(0,2)
         while True:
@@ -266,7 +290,13 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                                 simulated_robot["state"] != "moving" else None)
             runtime.robot_yaw = simulated_robot["yaw_rad"] if simulated_robot else 0.
             out=runtime.consume(event, now_ns=now_ns)
+            consumed_ns=time.perf_counter_ns()
             if out is not None:
+                if estimated:
+                    out["debug"]=dict(out.get("debug",{}),trial_id=trial_id,
+                        worker_consume_ms=(consumed_ns-now_ns)/1e6,
+                        input_event=event,generated_candidates=len(out.get("candidates",[])),
+                        generated_plan_time_ns=out.get("plan_time_ns"))
                 if out["target_uid"]!=last_uid:
                     trail.clear()
                     checkpoint_path.unlink(missing_ok=True)
@@ -293,6 +323,7 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                         valid = plan_time_ns <= publish_ns <= min(deadline,demo_plan["plan_valid_until_ns"])
                         candidates = [c for c in candidates if valid and c["score"]>0]
                         if not valid:
+                            out["debug"]["publication_rejection"]="advisory_expired_before_publish"
                             demo_plan = {}
                             plan_time_ns = None
                     else:
@@ -306,8 +337,16 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                 out["simulated_robot"] = simulated_robot
                 out["robot_settings_revision"] = settings.get("revision")
                 out["observed_filter_trail"]=list(trail)
-                record.write(json.dumps(out,allow_nan=False)+"\n")
+                if estimated:
+                    out["debug"]["published_candidates"]=len(candidates)
+                    out["debug"]["capture_to_publish_ms"]=(time.perf_counter_ns()-out["time_ns"])/1e6
+                record.write(json.dumps(out,allow_nan=False,separators=(",",":"))+"\n")
                 record.flush()
+                # Full candidate evaluations and input evidence are disk-only.
+                if estimated:
+                    out.pop("planning_diagnostics",None)
+                    out["debug"].pop("input_event",None)
+                    out["debug"].pop("frame_observation",None)
                 write_json(folder/"belief.json",out)
 
 
