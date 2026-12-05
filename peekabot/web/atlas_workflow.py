@@ -119,12 +119,17 @@ class AtlasWorkflow:
         if not self.root.is_dir():
             return []
         result=[]
-        for folder in sorted(self.root.iterdir(),key=lambda p:p.stat().st_mtime,reverse=True)[:50]:
-            if not folder.is_dir() or folder.is_symlink():
-                continue
+        candidates=[]
+        # Upload staging directories are transient and not saved scenes.
+        for folder in self.root.iterdir():
             try:
-                if str(UUID(folder.name))!=folder.name:
+                if str(UUID(folder.name))!=folder.name or folder.is_symlink() or not folder.is_dir():
                     continue
+                candidates.append((folder.stat().st_mtime, folder))
+            except (ValueError, OSError):
+                continue
+        for _, folder in sorted(candidates, reverse=True)[:50]:
+            try:
                 meta=json.loads((folder/"session.json").read_text())
                 if meta.get("schema")!="atlas-workflow/1":
                     continue
@@ -137,7 +142,7 @@ class AtlasWorkflow:
         """Store completed geometry stages for later reload."""
         self._json("session.json",dict(schema="atlas-workflow/1",camera=self.camera,
             scan_source=self.scan_source,
-            completed=sorted(self.completed.intersection({"calibrate","scan","reconstruct","align"}))))
+            completed=sorted(self.completed.intersection({"calibrate","scan","reconstruct","align","import_scene"}))))
 
     def status(self):
         """Build a bounded status snapshot with current physical evidence only."""
@@ -267,6 +272,32 @@ class AtlasWorkflow:
         if thread and thread.is_alive():
             thread.join(timeout=7)
 
+    def validate_scene_import(self, run):
+        """Reject a changed scene or active camera/job before and after staging."""
+        with self.lock:
+            if run != (self.folder.name if self.folder else ""):
+                raise ValueError("Scene changed; retry import")
+            if self.busy or self.live.alive:
+                raise ValueError("Stop live camera and other jobs before importing")
+
+    def adopt_scene_import(self, run, staged):
+        """Publish a fully prepared server-owned staging directory atomically."""
+        with self.lock:
+            self.validate_scene_import(run)
+            staged = Path(staged)
+            destination = self.root / str(uuid4())
+            meta = dict(schema="atlas-workflow/1", camera=0, scan_source="external",
+                        completed=["import_scene"])
+            (staged/"session.json").write_text(json.dumps(meta, allow_nan=False))
+            staged.rename(destination)
+            self.folder = destination
+            self.camera = 0
+            self.scan_source = "external"
+            self.completed = {"import_scene"}
+            self.pose_run = self.pose_generation = None
+            self.stage, self.result, self.error = "idle", "loaded", None
+            return self.status()
+
     def validate_video_import(self, run):
         """Check the upload's scene token and the same exclusion gates as scanning."""
         with self.lock:
@@ -274,8 +305,8 @@ class AtlasWorkflow:
                 raise ValueError("Scene changed; select or create a scene and retry")
             if self.busy or self.live.alive:
                 raise ValueError("Stop live camera and other jobs before importing")
-            if "scan" in self.completed:
-                raise ValueError("Scene already has a scan; create a new scene")
+            if "scan" in self.completed or "import_scene" in self.completed:
+                raise ValueError("Scene already has geometry; create a new scene")
             self._interpreter("atlas")
 
     def import_video(self, run, path, keyframes):
@@ -376,7 +407,8 @@ class AtlasWorkflow:
                 meta=json.loads((folder/"session.json").read_text())
                 required={"calibrate":["calibration.json"],"scan":["scan/scan.json"],
                           "reconstruct":["raw.npz","cloud.json"],
-                          "align":["metric.npz","voxels.npz","survey.json","room.ply"]}
+                          "align":["metric.npz","voxels.npz","survey.json","room.ply"],
+                          "import_scene":["scene_external.npz","voxels_demo.npz","cloud.json"]}
                 completed=set(meta["completed"])
                 if not completed.issubset(required) or any(
                     not (folder/file).is_file() for stage in completed for file in required[stage]):
@@ -390,6 +422,8 @@ class AtlasWorkflow:
                 return self.status()
             if not self.folder:
                 raise ValueError("Create a scene session first")
+            if "import_scene" in self.completed:
+                raise ValueError("External demo scene is read-only in this workflow; create a new scene for surveyed capture")
             f=str(self.folder)
             if task in ("calibrate","scan","reconstruct","align","refresh_preview") and self.live.alive:
                 raise ValueError("Stop Peekabot camera before this stage")

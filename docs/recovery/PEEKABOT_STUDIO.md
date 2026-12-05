@@ -39,3 +39,7 @@ Run node validation/studio-unit.mjs and, with Playwright installed and local
 server running, node validation/studio-browser.cjs (mock APIs, not hardware).
 Run existing Python regression suites separately; validate actual phone-video
 geometry and MPS execution on the Mac. Browser tests are not hardware tests.
+
+## Imported demo scene (estimated geometry)
+
+In Reconstruct, use **Import scene** and choose the prepared Peekabot scene ZIP (64 MiB maximum). This creates a new saved scene without MapAnything, PnP or a live camera. The importer reads only the two versioned NPZ artifacts, validates array headers, finite geometry, proper rotations, matching provenance and estimated occupancy, assigns a fresh map ID and generates a 36k-point preview. Existing scenes remain unchanged. Load the saved imported demo scene using the normal dropdown. Imported scenes cannot use surveyed reconstruction/track stages. The capture poses are not webcam poses; the map is estimated and is not physically safety validated. Operator-confirmed pose, Atlas state-machine adapter and live recovery remain pending; do not treat a preview as a successful tracking demo.

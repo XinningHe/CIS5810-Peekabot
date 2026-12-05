@@ -312,6 +312,48 @@ def create_app(
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    @app.post("/api/v1/atlas/import-scene")
+    async def atlas_import_scene(request: Request, run: str = ""):
+        """Import an estimated scene ZIP; publish only after complete validation."""
+        from .external_scene import MAX_UPLOAD, prepare_scene
+        length = request.headers.get("content-length")
+        if length is not None:
+            try:
+                length = int(length)
+            except ValueError as exc:
+                raise HTTPException(400, "Invalid content length") from exc
+            if not 0 < length <= MAX_UPLOAD:
+                raise HTTPException(413, "Scene ZIP must be nonempty and at most 64 MiB")
+        try:
+            with lock:
+                atlas.validate_scene_import(run)
+                atlas.root.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(prefix=".scene-upload-", dir=atlas.root) as temp:
+                path = Path(temp)/"scene.zip"
+                staged = Path(temp)/"prepared"
+                staged.mkdir()
+                total = 0
+                with path.open("xb") as stream:
+                    async for chunk in request.stream():
+                        total += len(chunk)
+                        if total > MAX_UPLOAD:
+                            raise HTTPException(413, "Scene ZIP exceeds 64 MiB")
+                        stream.write(chunk)
+                if not total:
+                    raise HTTPException(400, "Empty scene archive")
+                # Parsing and compression run off the event loop and outside locks.
+                # Shield the worker and wait for it on cancellation before deleting staging.
+                job = asyncio.create_task(asyncio.to_thread(prepare_scene, path, staged))
+                try:
+                    await asyncio.shield(job)
+                except asyncio.CancelledError:
+                    await job
+                    raise
+                with lock:
+                    return atlas.adopt_scene_import(run, staged)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.get("/api/v1/atlas/asset/{name}")
     def atlas_asset(name: str):
         """Serve an allowlisted artifact from the active scene."""

@@ -1,17 +1,18 @@
 export const liveActive=s=>["starting","running","stopping"].includes(s.pipeline_status);
 export function gates(s,pending=false){
   const done=new Set(s.completed||[]),idle=!!s.runtime&&!pending&&!s.busy&&!liveActive(s),atlas=!!s.runtime?.atlas?.configured,map=!!s.runtime?.reconstruction?.configured;
-  return {new:idle,load:idle,import:idle&&atlas&&!done.has("scan"),scan:idle&&atlas&&!done.has("scan"),reconstruct:idle&&atlas&&map&&done.has("scan")&&!done.has("align"),refresh:idle&&atlas&&done.has("reconstruct"),stop:!pending&&!!s.busy};
+  return {new:idle,load:idle,sceneImport:idle,import:idle&&atlas&&!done.has("scan")&&!done.has("import_scene"),scan:idle&&atlas&&!done.has("scan")&&!done.has("import_scene"),reconstruct:idle&&atlas&&map&&done.has("scan")&&!done.has("align"),refresh:idle&&atlas&&done.has("reconstruct"),stop:!pending&&!!s.busy};
 }
-export function artifactKey(s){return s.run&&s.cloud&&s.completed?.includes("reconstruct")?s.run+":"+String(s.cloud_revision??s.completed.join(",")):null;}
+export function artifactKey(s){return s.run&&s.cloud&&(s.completed?.includes("reconstruct")||s.completed?.includes("import_scene"))?s.run+":"+String(s.cloud_revision??s.completed.join(",")):null;}
 export function checkedVideo(f){const ext=f.name.split(".").pop().toLowerCase();if(!["mov","mp4","m4v","avi"].includes(ext)||!f.size||f.size>512*1024*1024)throw Error("Choose a nonempty MOV, MP4, M4V or AVI (maximum 512 MiB).");return ext;}
-export function stageLabel(s){if(s.busy)return ({scan:s.scan_source==="video"?"Extracting video views":"Capturing room",reconstruct:"Reconstructing geometry",refresh_preview:"Refreshing preview",calibrate:"Calibrating camera",align:"Validating metric geometry",track:"Tracking"})[s.stage]||"Working";if(s.error)return "Job failed";return s.completed?.includes("reconstruct")?"Scene ready":s.completed?.includes("scan")?"Views ready to reconstruct":s.run?"Ready to capture":"Choose a source";}
+export function stageLabel(s){if(s.busy)return ({scan:s.scan_source==="video"?"Extracting video views":"Capturing room",reconstruct:"Reconstructing geometry",refresh_preview:"Refreshing preview",calibrate:"Calibrating camera",align:"Validating metric geometry",track:"Tracking"})[s.stage]||"Working";if(s.error)return "Job failed";return s.completed?.includes("import_scene")?"Imported demo scene ready":s.completed?.includes("reconstruct")?"Scene ready":s.completed?.includes("scan")?"Views ready to reconstruct":s.run?"Ready to capture":"Choose a source";}
 export function validateCloud(c){const vec=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);if(!c||!Array.isArray(c.points)||!Array.isArray(c.colors)||c.points.length!==c.colors.length||c.points.length>36000||!c.points.every(vec)||!c.colors.every(vec))throw Error("Invalid point cloud preview");return c;}
 export class Api{
   async json(path,opts={}){const r=await fetch(path,{cache:"no-store",...opts});let j;try{j=await r.json();}catch{throw Error("Invalid local server response ("+r.status+")");}if(!r.ok)throw Error(typeof j.detail==="string"?j.detail:"Request rejected ("+r.status+")");return j;}
   status(){return this.json("/api/v1/atlas/status");} state(){return this.json("/api/v1/state");} cloud(){return this.json("/api/v1/atlas/asset/cloud");}
   post(path,body){return this.json(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});}
   action(body){return this.post("/api/v1/atlas/action",body);}pipeline(action,body){return this.post("/api/v1/pipeline/"+action,body);}
+  importScene(run,file){if(!file.name.toLowerCase().endsWith(".zip")||!file.size||file.size>64*1024*1024)throw Error("Choose a Peekabot scene ZIP (maximum 64 MiB).");return this.json("/api/v1/atlas/import-scene?"+new URLSearchParams({run:run||""}),{method:"POST",body:file});}
   upload(run,file,keyframes){const q=new URLSearchParams({run,extension:checkedVideo(file),keyframes:String(keyframes),static_room:"true"});return this.json("/api/v1/atlas/import-video?"+q,{method:"POST",body:file});}
 }
 export class Store{
