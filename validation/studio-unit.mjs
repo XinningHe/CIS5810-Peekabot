@@ -12,3 +12,18 @@ const ctx={store:{state:s,online:true,pending:false},allow:gates(s),el:()=>({val
 assert.deepEqual(reg.collect(ctx).actions.map(x=>x.label),["Import scene","Start camera"]);
 let resolve;const st=new Store({cloud:()=>new Promise(r=>resolve=r),status:async()=>s});st.accept({...s,cloud:true,completed:["import_scene"],cloud_revision:"1"});st.accept(s);resolve({points:[],colors:[]});await Promise.resolve();await Promise.resolve();assert.equal(st.cloud,null);
 console.log("PASS: scene import gates, artifact identity, module composition, camera modes, view math, stale response");
+
+const {enrollmentAt,imageTarget}=await load("target.js"),{recoveryView}=await load("recovery.js");
+const shown={run_id:"run",epoch:"epoch",frame_token:"token",tracks:[{track_id:1,observed:true,bbox_xyxy:[0,0,50,50]},{track_id:2,observed:true,bbox_xyxy:[10,10,30,30]},{track_id:3,observed:false,bbox_xyxy:[14,14,16,16]}]};
+assert.deepEqual(enrollmentAt(shown,15,15),{run_id:"run",epoch:"epoch",frame_token:"token",track_id:2});
+assert.equal(enrollmentAt(shown,60,60),null);assert.equal(enrollmentAt(null,1,1),null);
+assert.equal(imageTarget({pipeline:{status:"running",reference_token:"ref",frame_token:"f",frame_stale:true,identity:{status:"MATCH"}}}),"Awaiting evidence");
+const world={metric:true,map_id:"m"},belief={schema:"atlas-belief/1",mode:"live",map_id:"m",status:"PREDICTED",prediction_phase:"search_only",belief:{mean:[1,2,0,0],ellipse95_m:[.5,.3],angle_rad:0},predicted_trajectory:[{xy:[1,2]},{xy:[2,3]}],candidates:[]};
+const status={pose_current:true,pose:{map_id:"m"},pipeline_status:"running",busy:true,stage:"track",belief};
+assert.equal(recoveryView(status,world,true).target,"Uncertain search");
+assert.deepEqual(recoveryView(status,world,true).layers.map(x=>x.id),["uncertainty"]);
+assert.equal(recoveryView({...status,belief:{...belief,prediction_phase:"short_term"}},world,true).layers.length,2);
+assert.equal(recoveryView(status,{...world,metric:false,demo:true},true).layers.length,0);
+assert.equal(recoveryView(status,{...world,map_id:"other"},true).layers.length,0);
+assert.equal(recoveryView(status,world,false).layers.length,0);
+console.log("PASS: exact enrollment, identity freshness, stabilized search-only display and metric/map gates");

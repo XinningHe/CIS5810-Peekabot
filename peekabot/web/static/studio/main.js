@@ -1,8 +1,9 @@
+import {recoveryView,renderRecovery} from "./recovery.js";
 import {Api,Store,Registry,gates,stageLabel,checkedScene,evidenceMode} from "./core.js";
 import {Scene} from "./scene.js";
 import {Evidence} from "./evidence.js";
-import {sceneImport,observe} from "./workspaces.js";
-const el=id=>document.getElementById(id),api=new Api(),store=new Store(api),registry=new Registry().register(sceneImport).register(observe);
+import {sceneImport,observe,targetSelection} from "./workspaces.js";
+const el=id=>document.getElementById(id),api=new Api(),store=new Store(api),registry=new Registry().register(sceneImport).register(observe).register(targetSelection);
 let mode=null,lastCloud=undefined,lastRun=undefined,savedKey="",actionKey="",graphicsError="";
 const scene=new Scene(el("world"),msg=>{graphicsError=msg;queueMicrotask(render);}),evidence=new Evidence(el,api);
 function number(id,min,max){const n=el(id).valueAsNumber;if(!Number.isInteger(n)||n<min||n>max)throw Error("Invalid "+id);return n;}
@@ -21,7 +22,7 @@ function renderEvidence(s){
   const next=evidenceMode(s,store.online);
   if(next!==mode){evidence.leave();mode=next;}
   el("analysis").hidden=mode!=="live";
-  if(mode==="live"){evidence.live();return;}
+  if(mode==="live"){evidence.live().then(()=>{if(mode==="live"&&!recoveryView(store.state,store.cloud,store.online).target)el("target").textContent=evidence.targetLabel;});return;}
   evidence.empty(mode==="offline"?"Disconnected":"Camera off",mode==="offline"?"Reconnect to the local server.":"Start camera to observe.");
   el("source-state").textContent=mode==="offline"?"Offline":"Off";el("source-caption").textContent="No live image";el("camera-evidence").textContent="—";
 }
@@ -46,12 +47,20 @@ function render(){
   el("world-caption").textContent=c?(el("points").checked?Math.min(c.points.length,Number(el("density").value)).toLocaleString()+" preview points":"Geometry hidden")+(c.demo===true?" · estimated metres":"")+" · Orbit / pan / zoom":"No geometry";
   // A verified pose must come from the server. An assumed demo pose must not
   // be labeled as measured. No invented target or recovery states.
-  el("pose").textContent=!store.online?"—":s.pose_current?"Pose available":"Unlocalized";
-  el("target").textContent=store.online&&s.belief?.belief?.status?String(s.belief.belief.status):"—";
-  el("recovery").textContent="—";
+  const spatial=recoveryView(s,c,store.online);
+  el("pose").textContent=spatial.pose;
+  el("target").textContent=spatial.target||(mode==="live"?evidence.targetLabel:"—");
+  el("recovery").textContent=spatial.recovery;
+  renderRecovery(scene,spatial);
   el("runtime").textContent=s.runtime?.atlas?.configured?"Atlas connected":"Atlas runtime unavailable";el("log").textContent=[...(c?.reconstruction?.warnings||[]),s.log||""].filter(Boolean).join("\n");
   renderEvidence(s);
   const r=registry.collect({el,api,store,scene,mode,allow:a,act,choose,number});
   actions(r.actions);el("integration").textContent=r.notes.join(" ");el("integration").hidden=!r.notes.length;
 }
+el("live").onclick=event=>{
+  if(!store.online||store.pending||mode!=="live")return;
+  const selection=evidence.selection(event);if(!selection)return;
+  evidence.invalidateSelection();
+  store.run(async()=>{await api.pipeline("enroll",selection);return api.status();});
+};
 store.subscribe(render);render();(async function poll(){await store.poll();setTimeout(poll,600);})();window.addEventListener("pagehide",()=>evidence.reset());

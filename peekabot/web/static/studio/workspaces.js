@@ -17,3 +17,13 @@ export const observe={
 };
 // Register localization and recovery feature modules here once their backend
 // contracts are stable. They can contribute actions and world-frame overlays.
+
+export const targetSelection={
+ id:"target",label:"Target",
+ render({store,el}){
+  if(store.state.pipeline_status!=="running")return {};
+  return {actions:[{label:"Select target",enabled:store.online&&!store.pending,run:()=>{
+    const detail=el("analysis");detail.open=true;detail.scrollIntoView({block:"nearest"});
+  }}]};
+ }
+};

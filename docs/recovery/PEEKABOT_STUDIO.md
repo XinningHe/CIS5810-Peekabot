@@ -37,3 +37,21 @@ No backend reconstruction or tracking changes in this UI commit.
 Run node validation/studio-unit.mjs and node validation/studio-browser.cjs
 (with Playwright and server running). The browser test mocks the implemented
 import contract; physical camera and actual package import need integration tests.
+
+## Stabilization integration staging
+
+The Select target control opens the exact analyzed frame. Click an observed
+person box there; the original run, epoch, frame token and track ID are sent to
+the existing enrollment API. Raw live video is never used for selection.
+The server retains authority over frame expiry and enrollment validity.
+
+The recovery display consumes only the live, current-pose, matching-map metric
+belief returned by the server. Observed trail, short forecast, search uncertainty
+and simulated/candidate paths use separate layers; no short forecast is drawn
+in search-only mode. Estimated imported geometry remains unlocalized and does
+not unlock the surveyed backend. This is not the operator-confirmed pose
+implementation and does not execute a recovery candidate.
+
+Both stabilization tips are merged in integration/active-perception-stabilized;
+the canonical branch remains unchanged pending full paired regression and
+the external-scene pose/tracking contract.
