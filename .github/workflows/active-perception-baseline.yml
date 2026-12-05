@@ -22,6 +22,7 @@ jobs:
           python -m pip install wheel
           python -m pip install 'numpy==1.26.4' 'torch==2.2.2' 'torchvision==0.17.2' 'opencv-python>=4.11,<4.12' -e '.[video,web,test,depth,identity,yolo]'
           python -m pip install --no-deps --no-build-isolation 'git+https://github.com/KaiyangZhou/deep-person-reid.git@f8cd150fdf77e8d9e1ed143b7f308c2c609ded50'
+          python -m pip install chardet flake8 future imageio isort six tb-nightly yapf
           python -m pip check
           python -m pip freeze
       - name: Existing Python suite (no private recordings or checkpoints)
