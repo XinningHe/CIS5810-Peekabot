@@ -43,6 +43,8 @@ export function motionLayers(d,height,stamp){
  }
  const metric=d.metrics?.["1.0"];
  const fmt=v=>Number.isFinite(v)?v.toFixed(2):"—";
- const detail="Speed "+fmt(d.speed_m_s)+" m/s"+(metric?" · 1s forecast error "+fmt(metric.mean_error_m)+" m ("+metric.samples+" samples)":" · collecting 1s forecast comparisons");
+ let detail="Speed "+fmt(d.speed_m_s)+" m/s"+(metric?" · 1s forecast residual "+fmt(metric.mean_error_m)+" m ("+metric.samples+" samples)":" · collecting 1s forecast comparisons");
+ if(metric?.later_samples>=10)detail+=" · First 10: "+fmt(metric.first_mean_error_m)+" m / recent: "+fmt(metric.later_mean_error_m)+" m";
+ if(Number.isFinite(metric?.stationary_mean_error_m))detail+=" · No-motion baseline "+fmt(metric.stationary_mean_error_m)+" m";
  return {layers,detail};
 }
