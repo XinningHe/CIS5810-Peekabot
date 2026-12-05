@@ -61,7 +61,7 @@ el("review").onclick=()=>{review=!review;render();};
 el("source-fit").onclick=()=>sourceScene.fit();
 el("prepare-map").onclick=()=>{if(!store.pending&&!store.state.busy&&store.cloud?.demo)act({task:"demo_grid",scene_run:store.state.run});};
 el("use-viewpoint").onclick=()=>{const q=pinned?.candidate||lastEstimate?.candidate,p=latest?.pipeline;if(!q||store.state.busy||p?.stationary!==false||gridCellAt(store.cloud?.planning_grid,q.xy)===null)return;walkingStart=null;chooseWalking=false;placement.confirmed=false;autoWorld=false;placement.draft={x:q.xy[0],y:q.xy[1],yaw_deg:q.yaw_rad*180/Math.PI,height:Number(el("pose-height").value),pitch_deg:Number(el("pose-pitch").value),hfov_deg:Number(el("pose-fov").value)};editPlacement(true);drawPlacement();cue("Proposed viewpoint selected. Confirm actual placement after moving.");render();};
-el("record-data").onclick=()=>recorder.start(false);el("record-screen").onclick=()=>recorder.start(true);el("record-stop").onclick=()=>recorder.stop();
+el("record-data").onclick=()=>recorder.start(false);el("record-screen").onclick=()=>recorder.start(true);el("record-stop-screen").onclick=()=>recorder.stopScreen();el("record-stop").onclick=()=>recorder.stop();el("record-clear").onclick=()=>recorder.clear();recorder.render();
 
 function number(id,min,max){const n=el(id).valueAsNumber;if(!Number.isInteger(n)||n<min||n>max)throw Error("Invalid "+id);return n;}
 const allow=()=>gates(store.online?store.state:{},store.pending),act=body=>store.run(()=>api.action(body));
@@ -87,6 +87,7 @@ function renderEvidence(s){
 }
 function render(){
   const s=store.state,c=store.cloud,a=allow();
+  recorder.syncCamera(s.pipeline_status,store.online,{scene_run:s.run,map_id:c?.map_id,placement:placement.draft,target_height_cm:el("target-height").valueAsNumber});
   if(s.run!==lastRun){lastRun=s.run;el("camera").value=s.camera??0;}
   el("connection").dataset.online=String(store.online);el("connection").textContent=store.online?"Local":"Offline";
   el("scene-name").textContent=s.run?(s.completed?.includes("import_scene")?"Imported ":"Scene ")+s.run.slice(0,8):"No scene";

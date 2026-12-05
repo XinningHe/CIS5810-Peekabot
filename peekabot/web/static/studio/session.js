@@ -14,30 +14,99 @@ export class SelfEnroll{
   this.cancel();return {candidate:c,message:"Enrolling target"};
  }
 }
-/** Explicit browser capture; bounded memory, no implicit microphone recording. */
+/** Data follows the camera lifecycle. Screen capture remains explicit. */
 export class ExperimentRecorder{
- constructor(el){this.el=el;this.active=false;this.pending=false;this.events=[];this.urls=[];this.recorder=null;this.stream=null;this.chunks=[];this.bytes=0;this.started=0;this.reason="";}
- event(kind,data){if(!this.active)return;if(this.events.length>=2500){this.stop("Event limit reached");return;}this.events.push({utc:new Date().toISOString(),elapsed_ms:Math.round(performance.now()-this.started),kind,data});}
- async start(screen){
-  if(this.active||this.pending)return;this.pending=true;this.render();
-  try{
-   if(screen){if(!navigator.mediaDevices?.getDisplayMedia||typeof MediaRecorder==="undefined")throw Error("Use data-only or macOS screen recording.");
-    this.stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});this.recorder=new MediaRecorder(this.stream);
-    this.recorder.ondataavailable=e=>{if(e.data.size){this.chunks.push(e.data);this.bytes+=e.data.size;if(this.bytes>=128*1024*1024)this.stop("Video size limit");}};
-    this.recorder.onstop=()=>{const mime=this.recorder.mimeType||"video/webm";this.link("Screen video",new Blob(this.chunks,{type:mime}),mime.includes("mp4")?"mp4":"webm");this.finish();};
-    this.stream.getVideoTracks()[0].addEventListener("ended",()=>this.stop("Screen sharing ended"),{once:true});
-   }
-   for(const url of this.urls)URL.revokeObjectURL(url);this.urls=[];this.el("record-downloads").replaceChildren();
-   this.started=performance.now();this.events=[];this.chunks=[];this.bytes=0;this.active=true;this.reason="";
-   this.event("start",{schema:"peekabot-ui-log/1",sample_rate:"UI poll only"});this.timer=setTimeout(()=>this.stop("10 minute limit"),600000);
-   if(this.recorder)this.recorder.start(1000);
-  }catch(e){this.active=false;clearTimeout(this.timer);this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.recorder=null;this.reason=e.message;}
-  finally{this.pending=false;this.render();}
+ constructor(el){
+  this.el=el;this.active=false;this.pending=false;this.events=[];this.urls=[];this.recorder=null;this.stream=null;this.chunks=[];this.bytes=0;this.started=0;this.reason="";
+  this.cameraActive=false;this.suppressed=false;this.cameraStatus=null;this.part=0;this.dataBytes=0;this.savedDataBytes=0;this.savedVideoBytes=0;this.screenGeneration=0;
  }
- link(label,blob,ext){const url=URL.createObjectURL(blob);this.urls.push(url);const a=document.createElement("a");a.href=url;a.download="peekabot-"+new Date().toISOString().replace(/[:.]/g,"-")+"."+ext;a.textContent=label;this.el("record-downloads").append(a);}
- stop(reason="Stopped"){if(!this.active)return;this.reason=reason;this.active=false;this.events.push({utc:new Date().toISOString(),elapsed_ms:Math.round(performance.now()-this.started),kind:"stop",data:{reason}});clearTimeout(this.timer);if(this.recorder&&this.recorder.state!=="inactive"){this.pending=true;this.recorder.stop();this.stream?.getTracks().forEach(t=>t.stop());this.render();}else this.finish();}
- finish(){this.active=false;this.pending=false;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.recorder=null;this.link("UI data · JSONL",new Blob(this.events.map(e=>JSON.stringify(e)+"\n"),{type:"application/x-ndjson"}),"jsonl");this.events=[];this.chunks=[];this.render();}
- render(){const e=this.el;e("record-data").disabled=this.active||this.pending;e("record-screen").disabled=this.active||this.pending;e("record-stop").disabled=!this.active;e("record-status").textContent=this.active?"Recording · "+Math.round((performance.now()-this.started)/1000)+"s":this.pending?"Preparing recording…":this.reason||"Not recording";}
+ syncCamera(status,online=true,context={}){
+  if(!online)return;
+  const active=["starting","running","stopping"].includes(status);
+  if(active&&!this.cameraActive){this.cameraActive=true;if(!this.suppressed&&!this.active)this.startData("automatic",context);}
+  if(status!==this.cameraStatus){this.event("camera_status",{status,...context});this.cameraStatus=status;}
+  if(!active&&this.cameraActive){this.cameraActive=false;this.stop("Camera session ended",false);this.suppressed=false;}
+ }
+ startData(origin="manual",context={}){
+  if(this.active)return;
+  if(this.savedDataBytes>=96*1024*1024){this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.render();return;}
+  this.suppressed=false;this.started=performance.now();this.events=[];this.dataBytes=0;this.part=1;this.active=true;this.reason="";
+  this.event("start",{schema:"peekabot-ui-log/2",origin,sample_rate:"UI poll only",...context});this.render();
+ }
+ event(kind,data){
+  if(!this.active)return;
+  let line;
+  try{line=JSON.stringify({utc:new Date().toISOString(),elapsed_ms:Math.round(performance.now()-this.started),kind,data})+"\n";}
+  catch(e){line=JSON.stringify({kind:"serialization_error",data:{event:kind,message:String(e)}})+"\n";}
+  const size=new TextEncoder().encode(line).length;
+  if(size>8*1024*1024||this.savedDataBytes+this.dataBytes+size>96*1024*1024){
+   this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.active=false;this.flushData();this.stopScreen(this.reason);return;
+  }
+  if(this.events.length>=2500||this.dataBytes+size>8*1024*1024)this.flushData();
+  this.events.push(line);this.dataBytes+=size;
+ }
+ flushData(){
+  if(!this.events.length)return;
+  const blob=new Blob(this.events,{type:"application/x-ndjson"});
+  this.link("UI data · part "+this.part++,blob,"jsonl");
+  this.savedDataBytes+=blob.size;this.events=[];this.dataBytes=0;
+ }
+ async start(screen){
+  if(!screen){this.startData();return;}
+  if(this.pending||this.recorder)return;
+  if(this.savedVideoBytes>=256*1024*1024){this.reason="Video storage limit · download and clear recordings";this.render();return;}
+  if(!this.active)this.startData();
+  if(!this.active)return;
+  const generation=++this.screenGeneration;
+  this.pending=true;this.render();
+  try{
+   if(!navigator.mediaDevices?.getDisplayMedia||typeof MediaRecorder==="undefined")throw Error("Use macOS screen recording instead.");
+   const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+   if(generation!==this.screenGeneration||!this.active){stream.getTracks().forEach(t=>t.stop());return;}
+   this.stream=stream;const media=new MediaRecorder(stream);this.recorder=media;this.chunks=[];this.bytes=0;
+   media.ondataavailable=e=>{if(e.data.size){this.chunks.push(e.data);this.bytes+=e.data.size;if(this.bytes>=128*1024*1024||this.savedVideoBytes+this.bytes>=256*1024*1024)this.stopScreen("Screen video size limit");}};
+   media.onstop=()=>{
+    const mime=media.mimeType||"video/webm",blob=new Blob(this.chunks,{type:mime});
+    if(blob.size){this.link("Screen video",blob,mime.includes("mp4")?"mp4":"webm");this.savedVideoBytes+=blob.size;}
+    this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.recorder=null;this.chunks=[];this.bytes=0;this.pending=false;this.render();
+   };
+   stream.getVideoTracks()[0].addEventListener("ended",()=>this.stopScreen("Screen sharing ended"),{once:true});
+   media.start(1000);this.event("screen_start",{audio:false});
+  }catch(e){
+   if(generation===this.screenGeneration){this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.recorder=null;this.reason=String(e.message||e);this.event("screen_error",{message:this.reason});}
+  }finally{if(generation===this.screenGeneration){this.pending=false;this.render();}}
+ }
+ stopScreen(reason="Screen stopped"){
+  ++this.screenGeneration;
+  if(this.recorder||this.pending)this.event("screen_stop",{reason});
+  if(this.recorder&&this.recorder.state!=="inactive"){
+   this.pending=true;this.recorder.stop();this.stream?.getTracks().forEach(t=>t.stop());
+  }else if(!this.recorder){this.pending=false;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;}
+  this.render();
+ }
+ link(label,blob,ext){
+  const url=URL.createObjectURL(blob);this.urls.push(url);
+  const a=document.createElement("a");a.href=url;a.download="peekabot-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+this.urls.length+"."+ext;a.textContent=label;this.el("record-downloads").append(a);
+ }
+ stop(reason="Stopped by operator",suppress=true){
+  if(suppress)this.suppressed=true;
+  if(this.active){this.event("stop",{reason});this.active=false;this.flushData();}
+  this.reason=reason;this.stopScreen(reason);this.render();
+ }
+ clear(){
+  if(this.active||this.pending||this.recorder)return;
+  for(const url of this.urls)URL.revokeObjectURL(url);
+  this.urls=[];this.savedDataBytes=0;this.savedVideoBytes=0;this.el("record-downloads").replaceChildren();this.reason="Recordings cleared";this.render();
+ }
+ render(){
+  const e=this.el;
+  e("record-data").disabled=this.active;
+  e("record-screen").disabled=this.pending||!!this.recorder;
+  e("record-stop-screen").disabled=!this.recorder&&!this.pending;
+  e("record-stop").disabled=!this.active&&!this.pending&&!this.recorder;
+  e("record-clear").disabled=this.active||this.pending||!!this.recorder||!this.urls.length;
+  e("record-status").textContent=this.active?"Data recording · "+Math.round((performance.now()-this.started)/1000)+"s"+(this.recorder?" · Screen on":this.pending?" · Screen permission pending":"")+(this.reason?" · "+this.reason:""):this.reason||"Automatic data recording on camera start";
+ }
 }
 
 /** Every prerequisite is explicit; enrollment and pose confirmation may occur in either order. */

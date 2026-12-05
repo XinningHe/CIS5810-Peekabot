@@ -109,3 +109,33 @@ assert.ok(!motionLayers(motion,1.84,600000101).layers.some(l=>l.id==="forecast-e
 console.log("PASS: live person locator, bounded forecasts, timestamped error and trail gaps");
 
 assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{reason:"no_usable_full_body_box"}}}).message,/full body and feet/);
+
+const {ExperimentRecorder}=await load("session.js");
+const fakeNodes=new Map(),fakeEl=id=>{if(!fakeNodes.has(id))fakeNodes.set(id,{disabled:false,textContent:"",children:[],append(a){this.children.push(a)},replaceChildren(){this.children=[]}});return fakeNodes.get(id)};
+const recording=new ExperimentRecorder(fakeEl),saved=[];
+recording.link=(label,blob,ext)=>{saved.push({label,blob,ext});recording.urls.push("test:"+saved.length)};
+recording.syncCamera("starting",true,{scene_run:"demo"});
+assert.equal(recording.active,true);
+recording.event("enroll",{target:"t"});
+recording.syncCamera("running",true);
+recording.syncCamera("off",false);
+assert.equal(recording.active,true);
+recording.syncCamera("stopping",true);
+recording.syncCamera("off",true);
+assert.equal(recording.active,false);
+assert.equal(saved.length,1);
+const records=(await saved[0].blob.text()).trim().split("\n").map(JSON.parse);
+assert.equal(records[0].data.origin,"automatic");
+assert.ok(records.some(e=>e.kind==="enroll"));
+assert.equal(records.at(-1).data.reason,"Camera session ended");
+recording.syncCamera("starting",true);
+recording.stop();
+recording.syncCamera("running",true);
+assert.equal(recording.active,false);
+recording.syncCamera("off",true);
+recording.syncCamera("starting",true);
+assert.equal(recording.active,true);
+recording.stop();
+assert.equal(saved.length,3);
+assert.equal(recording.urls.length,3);
+console.log("PASS: automatic recording lifecycle, disconnect, manual pause, and retained downloads");
