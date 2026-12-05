@@ -9,7 +9,7 @@ assert.equal(evidenceMode({...s,pipeline_status:"running"},true),"live");assert.
 assert.deepEqual(bounds([[0,0,0],[2,4,6]]).center,[1,2,3]);const b=basis(.4,.6);assert.ok(Math.abs(b.right.reduce((sum,x,i)=>sum+x*b.up[i],0))<1e-9);assert.ok(view([0,0,0],b).every(Number.isFinite));assert.ok(projection(1,.01,100).every(Number.isFinite));assert.equal(cameraLines({cameras:[[0,0,0],[1,0,0]],frames:[]}).positions.length,6);
 const reg=new Registry().register(sceneImport).register(observe);assert.throws(()=>reg.register(sceneImport));
 const ctx={store:{state:s,online:true,pending:false},allow:gates(s),el:()=>({value:"auto"}),api:{},act(){},choose(){},number(){}};
-assert.deepEqual(reg.collect(ctx).actions.map(x=>x.label),["Import scene","Start camera"]);
+assert.deepEqual(reg.collect(ctx).actions.map(x=>x.label),["Import scene","Preview camera"]);
 let resolve;const st=new Store({cloud:()=>new Promise(r=>resolve=r),status:async()=>s});st.accept({...s,cloud:true,completed:["import_scene"],cloud_revision:"1"});st.accept(s);resolve({points:[],colors:[]});await Promise.resolve();await Promise.resolve();assert.equal(st.cloud,null);
 console.log("PASS: scene import gates, artifact identity, module composition, camera modes, view math, stale response");
 

@@ -20,7 +20,7 @@ await page.goto(url);await page.waitForFunction(()=>document.querySelector("#con
 assert.equal(await page.getByRole("button",{name:/scan webcam|reconstruct|import video/i}).count(),0);assert.equal(await page.locator("nav").count(),0);assert.equal(await page.locator(".source #live").count(),1);assert.equal(await page.locator("#source-world").count(),1);
 await page.locator("#file").setInputFiles({name:"room.zip",mimeType:"application/zip",buffer:Buffer.from("test")});await page.waitForFunction(()=>document.querySelector("#metric").textContent==="Estimated scene");
 await page.evaluate(()=>{window.originalWorld=document.querySelector("#world");});
-await page.getByRole("button",{name:"Start camera",exact:true}).click();await page.locator("#raw-live").waitFor({state:"visible"});
+await page.getByRole("button",{name:"Preview camera",exact:true}).click();await page.locator("#raw-live").waitFor({state:"visible"});
 await page.getByRole("button",{name:"Expand map",exact:true}).click();
 assert.equal(await page.locator("#workspace").evaluate(e=>e.classList.contains("map-focus")),true);
 assert.equal(await page.locator(".source-cloud-pane").isVisible(),false);
