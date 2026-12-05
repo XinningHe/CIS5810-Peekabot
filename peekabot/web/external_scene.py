@@ -54,6 +54,36 @@ def _float(s, d, shape):
     return s == shape and d.kind == 'f' and d.itemsize in (4, 8)
 
 
+def display_geometry(state, origin, resolution, limit=2500):
+    """Coarse occupied cells for visualization only; never alter the planning map."""
+    occupied = np.argwhere(state == 2)
+    factor = max(1, int(np.ceil(.20 / resolution)))
+    while True:
+        cells = np.unique(occupied // factor, axis=0)
+        if len(cells) <= limit:
+            break
+        factor *= 2
+    return dict(schema="peekabot-display-voxels/1", origin=origin.tolist(),
+                resolution=float(resolution * factor), cells=cells.tolist(),
+                map_bounds=[origin.tolist(), (origin+np.asarray(state.shape)*resolution).tolist()])
+
+
+def ensure_display_geometry(folder):
+    """Upgrade previously imported local scene previews, not the occupancy map."""
+    folder = Path(folder)
+    path = folder / "cloud.json"
+    cloud = json.loads(path.read_text())
+    if "display_geometry" in cloud:
+        return
+    with np.load(folder/"voxels_demo.npz", allow_pickle=False) as grid:
+        if str(grid["map_id"].item()) != cloud.get("map_id"):
+            raise ValueError("Imported map identity mismatch")
+        cloud["display_geometry"] = display_geometry(grid["state"],grid["origin"],float(grid["resolution"]))
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(_json(cloud))
+    tmp.replace(path)
+
+
 def prepare_scene(archive, output):
     """Create fresh scene artifacts in a caller-owned private staging folder."""
     output = Path(output)
@@ -109,9 +139,9 @@ def prepare_scene(archive, output):
         # Generate a bounded preview from checked arrays, not uploaded HTML/JSON.
         idx = np.random.default_rng(42).choice(len(xyz),min(36000,len(xyz)),replace=False)
         preview = dict(points=xyz[idx].tolist(), colors=rgb[idx].tolist(), cameras=[], frames=[],
-            map_id=ident, metric=False, demo=True, reconstruction=dict(backend='external fused cloud',
+            map_id=ident, metric=False, demo=True, display_geometry=display_geometry(state, origin, resolution), reconstruction=dict(backend='external fused cloud',
                 total_valid_points=len(xyz), warnings=['Estimated metres; occupancy is an unverified demo model.',
-                'Capture poses are not physical webcam poses. Planning remains disabled until demo integration.']))
+                'Place the estimated physical webcam pose before spatial tracking. Paths are advisory, not safety-certified.']))
         (output/'cloud.json').write_text(_json(preview))
     except (BadZipFile, EOFError, KeyError, TypeError, AttributeError, OverflowError, RuntimeError) as exc:
         raise ValueError("Invalid external scene archive") from exc

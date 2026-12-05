@@ -351,6 +351,8 @@ class AtlasWorkflow:
                 self.live.atlas_set_proxy(self.pose_run,self.pose_generation,body["enabled"])
                 return self.status()
             if task in ("plan", "simulate"):
+                if "import_scene" in self.completed:
+                    raise ValueError("Estimated demo viewpoints are advisory; do not simulate physical arrival")
                 if self.stage!="track" or not self.busy or not self._current_pose():
                     raise ValueError("Start localized tracking first")
                 if task == "plan":
@@ -422,6 +424,9 @@ class AtlasWorkflow:
                 if not completed.issubset(required) or any(
                     not (folder/file).is_file() for stage in completed for file in required[stage]):
                     raise ValueError("Saved scene artifacts missing")
+                if "import_scene" in completed:
+                    from .external_scene import ensure_display_geometry
+                    ensure_display_geometry(folder)
                 self.folder=folder
                 self.camera=int(meta["camera"])
                 self.scan_source=meta.get("scan_source","webcam")
@@ -431,8 +436,46 @@ class AtlasWorkflow:
                 return self.status()
             if not self.folder:
                 raise ValueError("Create a scene session first")
+            if task=="demo_track":
+                if "import_scene" not in self.completed:
+                    raise ValueError("Import an estimated demo scene first")
+                if body.get("scene_run") != self.folder.name:
+                    raise ValueError("Scene changed; place camera again")
+                if body.get("feet_proxy") is not True:
+                    raise ValueError("Explicitly confirm the visible-feet bounding-box proxy")
+                state = self.live.snapshot()
+                p = state.get("pipeline", {})
+                if (body.get("run_id") != p.get("run_id") or body.get("epoch") != state.get("epoch")
+                        or not p.get("reference_token")):
+                    raise ValueError("Select a target in the current camera run first")
+                _, run, camera, generation = self.live.atlas_localization_frame()
+                # Use the exact analyzed frame dimensions, not the raw preview.
+                from .demo_pose import build_demo_pose
+                import numpy as np
+                cloud = self._read("cloud.json")
+                if body.get("map_id") != cloud.get("map_id"):
+                    raise ValueError("Map changed; place camera again")
+                with np.load(self.folder/"voxels_demo.npz", allow_pickle=False) as v:
+                    if str(v["map_id"].item()) != cloud["map_id"]:
+                        raise ValueError("Imported map identity mismatch")
+                    pose = build_demo_pose(map_id=cloud["map_id"],run_id=run,
+                        image_size=p["image_size"],placement=body["placement"],
+                        origin=v["origin"],shape=v["state"].shape,resolution=float(v["resolution"]))
+                interpreter=self._interpreter("atlas")
+                self.pose_run,self.pose_generation=run,generation
+                self._json("pose.json",pose)
+                self.completed.add("localize")
+                (self.folder/"belief.json").unlink(missing_ok=True)
+                (self.folder/"world-checkpoint.json").unlink(missing_ok=True)
+                self._json("plan.json",dict(live_run=run,revision=str(uuid4()),
+                    robot_xy=[pose["placement"]["x"],pose["placement"]["y"]],
+                    robot_yaw=math.radians(pose["placement"]["yaw_deg"])))
+                self.live.atlas_set_proxy(run,generation,True)
+                self._launch("track",[[interpreter,self.worker,"track",str(self.folder),
+                    "--episode",str(self.live.log.path.resolve()),"--episode-id",self.live.log.episode_id]])
+                return self.status()
             if "import_scene" in self.completed:
-                raise ValueError("External demo scene is read-only in this workflow; create a new scene for surveyed capture")
+                raise ValueError("External demo scene is read-only in the surveyed workflow; use demo_track with an assumed pose")
             f=str(self.folder)
             if task in ("calibrate","scan","reconstruct","align","refresh_preview") and self.live.alive:
                 raise ValueError("Stop Peekabot camera before this stage")

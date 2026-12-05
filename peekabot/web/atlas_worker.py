@@ -197,14 +197,23 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
     from atlas.perception.planner import SimulatedRecovery
 
     folder=Path(folder)
-    runtime=EvidenceSession(SceneBundle.load(folder/"metric.npz"),
-        VoxelMap.load(folder/"voxels.npz"),json.loads((folder/"pose.json").read_text()),
+    camera = json.loads((folder/"pose.json").read_text())
+    estimated = camera.get("pose_kind") == "operator_assumed_stationary"
+    if estimated:
+        from types import SimpleNamespace
+        with np.load(folder/"scene_external.npz", allow_pickle=False) as data:
+            scene = SimpleNamespace(meta=json.loads(str(data["meta"].item())))
+        voxels = VoxelMap.load(folder/"voxels_demo.npz")
+    else:
+        scene = SceneBundle.load(folder/"metric.npz")
+        voxels = VoxelMap.load(folder/"voxels.npz")
+    runtime=EvidenceSession(scene, voxels, camera,
         mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw,
-        max_gap_s=5., prediction_horizon_s=1.5)
+        max_gap_s=5., prediction_horizon_s=1.5, estimated_demo=estimated)
     trail=deque(maxlen=120)
     last_uid=None
     checkpoint_path = folder/"world-checkpoint.json"
-    if checkpoint_path.is_file():
+    if not estimated and checkpoint_path.is_file():
         try:
             saved = json.loads(checkpoint_path.read_text())
             posterior = saved["posterior"]
@@ -259,8 +268,9 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                     last_uid=out["target_uid"]
                 if out["measurement_accepted"] and out["belief"] is not None:
                     trail.append(dict(time_ns=out["time_ns"],xy=out["belief"]["mean"][:2]))
-                    write_json(checkpoint_path, dict(posterior=runtime.checkpoint(),
-                                                    observed_filter_trail=list(trail)))
+                    if not estimated:
+                        write_json(checkpoint_path, dict(posterior=runtime.checkpoint(),
+                                                        observed_filter_trail=list(trail)))
                 if out["status"] != "PREDICTED":
                     candidates, plan_time_ns = [], None
                 elif out.get("plan_time_ns") is not None:

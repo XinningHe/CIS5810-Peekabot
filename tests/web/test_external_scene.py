@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
-from peekabot.web.external_scene import prepare_scene, ESTIMATED, SCHEMA
+from peekabot.web.external_scene import prepare_scene, display_geometry, ESTIMATED, SCHEMA
 from peekabot.web.atlas_workflow import AtlasWorkflow
 
 
@@ -72,3 +72,33 @@ def test_reject_non_zip(tmp_path):
     archive.write_bytes(b"not zip")
     with pytest.raises(ValueError):
         prepare_scene(archive, tmp_path)
+
+
+def test_simplified_display_keeps_occupied_only():
+    state=np.zeros((8,8,8),np.uint8)
+    state[1,1,1]=2
+    state[6,6,6]=2
+    state[2,2,2]=1
+    before=state.copy()
+    g=display_geometry(state,np.zeros(3),.1)
+    assert g["cells"]==[[0,0,0],[3,3,3]]
+    assert g["resolution"]==pytest.approx(.2)
+    assert np.array_equal(state,before)
+    assert len(display_geometry(np.full((30,30,30),2,np.uint8),np.zeros(3),.1)["cells"])<=2500
+
+
+def test_demo_pose_rotation_and_estimated_provenance():
+    from peekabot.web.demo_pose import build_demo_pose
+    kwargs=dict(map_id="m",run_id="r",image_size=[640,480],
+        origin=[-2,-2,-.1],shape=[40,40,30],resolution=.1)
+    placement=dict(x=0.,y=0.,height=1.,yaw_deg=90.,pitch_deg=20.,hfov_deg=75.)
+    pose=build_demo_pose(placement=placement,**kwargs)
+    R=np.asarray(pose["T_WC"])[:3,:3]
+    assert np.allclose(R.T@R,np.eye(3)) and np.linalg.det(R)==pytest.approx(1.)
+    assert R[:,2]==pytest.approx([0,np.cos(np.deg2rad(20)),-np.sin(np.deg2rad(20))])
+    assert pose["source_id"]=="webcam:r" and pose["pose_kind"]=="operator_assumed_stationary"
+    assert pose["physical_safety_validated"] is False
+    with pytest.raises(ValueError,match="outside"):
+        build_demo_pose(placement=dict(placement,x=20),**kwargs)
+    with pytest.raises(ValueError,match="Invalid camera"):
+        build_demo_pose(placement=dict(placement,height=float("nan")),**kwargs)
