@@ -161,9 +161,24 @@ class AtlasWorkflow:
                     logs=f.read(5000).decode(errors="replace")
             p=self.live.snapshot().get("pipeline",{})
             pose_current=self._current_pose()
-            belief=self._read("belief.json") if self.folder and self.stage=="track" and self.busy and pose_current else None
-            if belief and not 0 <= (time.perf_counter_ns()-belief["time_ns"])/1e9 <= 1.:
-                belief=None
+            active_track=bool(self.folder and self.stage=="track" and self.busy)
+            raw_belief=self._read("belief.json") if active_track else None
+            now_ns=time.perf_counter_ns()
+            age_ms=(now_ns-raw_belief["time_ns"])/1e6 if raw_belief else None
+            publication=dict(active_track=active_track,pose_current=pose_current,
+                pose_bound=self._pose_binding_current(p),frame_stale=bool(p.get("frame_stale")),
+                last_belief_frame=raw_belief.get("frame_id") if raw_belief else None,
+                last_belief_age_ms=age_ms,
+                last_candidate_count=len(raw_belief.get("candidates",[])) if raw_belief else 0)
+            belief=raw_belief if pose_current and raw_belief and 0<=age_ms<=1000 else None
+            publication["reason"]=("published" if belief else "no_active_tracking" if not active_track
+                else "pose_not_current" if not pose_current else "no_worker_belief" if not raw_belief
+                else "worker_belief_stale")
+            if belief and belief.get("estimated_demo") and belief.get("candidates"):
+                expires=belief.get("plan_valid_until_ns")
+                if expires is not None and now_ns>expires:
+                    belief=dict(belief,candidates=[],planning_reason="Advisory proposal expired")
+                    publication["reason"]="proposal_expired"
             scan_count=len(list((self.folder/"scan").glob("keyframe_*.png"))) if self.folder else 0
             scan_selection=None
             if self.folder and self.scan_source=='video' and 'scan' in self.completed:
@@ -194,7 +209,7 @@ class AtlasWorkflow:
                         preview=bool(self.folder and (self.folder/"preview.jpg").is_file()),
                         cloud=cloud_revision is not None,cloud_revision=cloud_revision,
                         pose=self._read("pose.json") if self.folder and pose_current else None,
-                        belief=belief,feet_proxy=p.get("atlas_feet_proxy",False))
+                        belief=belief,publication=publication,feet_proxy=p.get("atlas_feet_proxy",False))
 
     def belief_log(self, run):
         """Download the latest local belief episode; never accept a path."""

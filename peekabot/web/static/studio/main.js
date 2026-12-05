@@ -44,7 +44,7 @@ function onPipeline(s){
  const auto=selfEnroll.step(s,performance.now());if(auto.message)cue(auto.message,!/^Face the camera ·|^Hold still ·/.test(auto.message));if(auto.candidate)enroll(auto.candidate);
  if(autoWorld&&eligibleWorld(s))startWorld(s);
  if(p.run_id&&p.run_id!==lastRef){lastRef=p.run_id;let a=el("episode-link");if(!a){a=document.createElement("a");a.id="episode-link";a.textContent="Full inference log";el("episode-container").append(a);}a.href="/api/v1/pipeline/episode?run_id="+encodeURIComponent(p.run_id);}
- recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft?{...placement.draft}:null,review,map_focus:el("workspace").classList.contains("map-focus"),rendered_layers:[...scene.layers.keys()],recovery_detail:el("recovery-detail").textContent}});
+ recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,publication:store.state.publication,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft?{...placement.draft}:null,review,map_focus:el("workspace").classList.contains("map-focus"),rendered_layers:[...scene.layers.keys()],recovery_detail:el("recovery-detail").textContent}});
  if(recorder.active)recorder.render();
 }
 el("cancel-selection").onclick=()=>{selfEnroll.cancel();evidence.setMode("live");cue("");};
