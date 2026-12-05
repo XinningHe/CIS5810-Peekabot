@@ -2,6 +2,7 @@
 const el=id=>document.getElementById(id);
 let state={}, cloud=null, cloudKey="", requestedCloud="", pending=false, localError="", az=.7, elev=.6, zoom=1, drag=null;
 let requestVersion=0, savedKey="", shownRun=null, previewKey="";
+let cloudRequest=0, cloudRenderKey="", galleryCloud=null, selectedView=null;
 const stages=[["calibrate","Intrinsics"],["scan","Scan room"],["reconstruct","Reconstruct"],["align","Metric validation"],["localize","Localize"],["track","Track"],["plan","Plan recovery"]];
 for (let i=0;i<9;i++){
   const tr=document.createElement("tr"), td=document.createElement("td");
@@ -83,7 +84,38 @@ function extent(points){
   for(const p of points)for(let a=0;a<3;a++){lo[a]=Math.min(lo[a],p[a]);hi[a]=Math.max(hi[a],p[a]);}
   return [lo,hi];
 }
+function renderGallery(){
+  if(galleryCloud===cloud)return;
+  galleryCloud=cloud;selectedView=null;
+  const gallery=el("keyframes-gallery");
+  gallery.replaceChildren();
+  for(const frame of cloud?.frames||[]){
+    const button=document.createElement("button");
+    button.type="button";button.className="secondary frame-card";
+    button.setAttribute("aria-pressed","false");
+    if(frame.image){const img=document.createElement("img");img.src=frame.image;img.alt="Processed RGB view "+(frame.index+1);button.append(img);}
+    const caption=document.createElement("span");
+    caption.textContent="View "+(frame.index+1)+" · "+frame.source+" · "+(100*frame.valid_fraction).toFixed(0)+"% valid";
+    button.append(caption);
+    const detail=document.createElement("small");
+    detail.textContent=frame.translation_from_previous==null?"First view":
+      "Δ position "+frame.translation_from_previous.toPrecision(3)+" "+(cloud.metric?"m":"model units")+" · Δ rotation "+frame.rotation_from_previous_deg.toFixed(1)+"°";
+    button.append(detail);
+    button.onclick=()=>{
+      selectedView=selectedView===frame.index?null:frame.index;
+      Array.from(gallery.children).forEach((child,i)=>child.setAttribute("aria-pressed",String((cloud.frames[i].index===selectedView))));
+      drawCloud();
+    };
+    gallery.append(button);
+  }
+}
 function drawCloud(){
+  const rect=el("cloud").getBoundingClientRect();
+  const renderKey=JSON.stringify([cloudKey,!!cloud,rect.width,rect.height,devicePixelRatio,az,elev,zoom,
+    el("density").value,selectedView,state.pose?.T_WC,state.belief?.simulated_robot?.xy,
+    state.belief?.belief?.mean,state.belief?.status]);
+  if(renderKey===cloudRenderKey)return;
+  cloudRenderKey=renderKey;
   const [g,w,h]=canvas("cloud");
   if(!cloud||!cloud.points.length){message(g,w,h,"Awaiting real reconstruction");return;}
   const pts=cloud.points, [lo,hi]=extent(pts),center=lo.map((x,i)=>(x+hi[i])/2);
@@ -93,19 +125,35 @@ function drawCloud(){
     const x=p[0]-center[0],y=p[1]-center[1],z=p[2]-center[2],ry=sa*x+ca*y;
     return [w/2+scale*(ca*x-sa*y),h/2-scale*(ce*z-se*ry),ce*ry+se*z];
   }
-  const order=pts.map((p,i)=>[project(p),i]).sort((a,b)=>a[0][2]-b[0][2]);
+  const count=Math.min(pts.length,Number(el("density").value)||12000);
+  const order=pts.slice(0,count).map((p,i)=>[project(p),i]).sort((a,b)=>a[0][2]-b[0][2]);
   for(const [q,i] of order){const c=cloud.colors[i];g.fillStyle="rgb("+c.join(",")+")";g.fillRect(q[0],q[1],2,2);}
   const cameras=(cloud.cameras||[]).map(project);
   g.strokeStyle="#8cceff";g.lineWidth=1.5;g.beginPath();
   cameras.forEach(([x,y],index)=>index?g.lineTo(x,y):g.moveTo(x,y));
   g.stroke();
   g.fillStyle="#8cceff";for(const [x,y] of cameras){g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fill();}
+  for(const frame of cloud.frames||[]){
+    const origin=cameras[frame.index];
+    if(!origin||!frame.frustum)continue;
+    const corners=frame.frustum.map(project), selected=selectedView===frame.index;
+    g.strokeStyle=selected?"#ffd580":"#8cceff88";g.lineWidth=selected?2:1;
+    g.beginPath();
+    for(const q of corners){g.moveTo(origin[0],origin[1]);g.lineTo(q[0],q[1]);}
+    corners.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));
+    g.closePath();g.stroke();
+    if(selected||frame.index===0||frame.index===cameras.length-1){
+      g.fillStyle=selected?"#ffd580":"#8cceff";g.font="12px system-ui";
+      g.fillText(String(frame.index+1),origin[0]+6,origin[1]-5);
+    }
+  }
   const pose=state.pose;
   if(pose){const t=pose.T_WC,q=project([t[0][3],t[1][3],t[2][3]]);g.strokeStyle="#64b5ff";g.lineWidth=3;g.beginPath();g.arc(q[0],q[1],7,0,Math.PI*2);g.stroke();}
   const robot=state.belief?.simulated_robot;
   if(robot){const q=project([...robot.xy,0]);g.fillStyle="#c4a5ff";g.fillRect(q[0]-4,q[1]-4,8,8);}
   const b=state.belief?.belief;if(b){const q=project([b.mean[0],b.mean[1],0]);g.fillStyle=state.belief.status==="OBSERVED"?"#63d9a1":"#ffc46c";g.beginPath();g.arc(q[0],q[1],5,0,Math.PI*2);g.fill();}
 }
+el("density").onchange=()=>{drawCloud();updateCloudLabel();};
 const c=el("cloud");
 c.addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId);});
 c.addEventListener("pointermove",e=>{if(!drag)return;az+=(e.clientX-drag[0])*.008;elev=Math.max(-1.5,Math.min(1.5,elev+(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY];drawCloud();});
@@ -148,6 +196,11 @@ function drawMap(){
   }
   g.restore();g.fillStyle="#a8b7c9";g.font="11px system-ui";g.fillText("World XY · metres",8,13);
 }
+function updateCloudLabel(){
+  el("cloud-label").textContent=cloud?(cloud.metric?"Metric anchor gate passed":"Unvalidated reconstruction; scale not verified")
+    +" · "+Math.min(cloud.points.length,Number(el("density").value)||12000)+" / "+cloud.points.length
+    +" preview points · Drag to orbit; scroll to zoom.":"No reconstruction yet.";
+}
 function render(){
   const completed=state.completed||[], busy=!!state.busy, live=["starting","running","stopping"].includes(state.pipeline_status), tracking=busy&&state.stage==="track";
   const out=state.belief,b=out?.belief,robot=out?.simulated_robot;
@@ -155,6 +208,7 @@ function render(){
   const allowed={new:!busy&&!live,load:!busy&&!live,stop:busy,calibrate:!busy&&!live&&!completed.includes("calibrate"),scan:!busy&&!live&&runtime.atlas?.configured&&!completed.includes("scan"),reconstruct:!busy&&!live&&completed.includes("scan")&&!completed.includes("align"),align:!busy&&!live&&completed.includes("reconstruct")&&!completed.includes("align"),localize:!busy&&completed.includes("calibrate")&&completed.includes("align")&&runtime.live?.frame_current,track:!busy&&state.pose_current,plan:tracking&&state.pose_current,unplan:tracking&&state.pose_current};
   document.querySelector('[data-action="reconstruct"]').textContent=completed.includes("reconstruct")?"Reconstruct again":"Reconstruct scene";
   allowed.simulate=allowed.plan&&!!out?.candidates?.length&&!!robot&&robot.state!=="moving";
+  allowed.refresh_preview=!busy&&!live&&completed.includes("reconstruct")&&runtime.atlas?.configured;
   const cameraLocked=busy||completed.includes("calibrate")||completed.includes("scan");
   if(shownRun!==state.run||cameraLocked){shownRun=state.run;el("camera").value=state.camera??0;}
   el("camera").disabled=cameraLocked;
@@ -180,14 +234,22 @@ function render(){
   const nextPreviewKey=pic?`${state.run}:${pic}:${pic==="scan"?state.scan_count:Date.now()}`:"";
   if(pic&&nextPreviewKey!==previewKey)el("preview").src="/api/v1/atlas/asset/"+pic+"?t="+Date.now();
   previewKey=nextPreviewKey;
-  const key=state.run+":"+completed.includes("reconstruct")+":"+completed.includes("align");
-  if(!state.cloud){cloud=null;cloudKey="";requestedCloud="";}
-  else if(cloudKey!==key&&requestedCloud!==key){
-    cloud=null;
-    requestedCloud=key;fetch("/api/v1/atlas/asset/cloud",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Cloud unavailable");return r.json();}).then(j=>{if(requestedCloud===key){cloud=j;cloudKey=key;drawCloud();drawMap();}}).catch(e=>{localError=e.message;}).finally(()=>{if(requestedCloud===key)requestedCloud="";});
+  const key=state.run+":"+(state.cloud_revision??(completed.includes("reconstruct")+":"+completed.includes("align")));
+  if(!state.cloud){
+    if(cloud||requestedCloud)cloudRequest++;
+    cloud=null;cloudKey="";requestedCloud="";
+  }else if(cloudKey!==key&&requestedCloud!==key){
+    cloud=null;cloudKey="";requestedCloud=key;
+    const serial=++cloudRequest;
+    fetch("/api/v1/atlas/asset/cloud",{cache:"no-store"})
+      .then(r=>{if(!r.ok)throw Error("Cloud unavailable");return r.json();})
+      .then(j=>{if(serial===cloudRequest&&requestedCloud===key){cloud=j;cloudKey=key;render();}})
+      .catch(e=>{if(serial===cloudRequest)localError=e.message;})
+      .finally(()=>{if(serial===cloudRequest)requestedCloud="";});
   }
+  renderGallery();
   el("download").hidden=!completed.includes("align");
-  el("cloud-label").textContent=cloud?(cloud.metric?"Metric anchor gate passed":"Unvalidated reconstruction; scale not verified")+" · "+cloud.points.length+" displayed points · Drag to orbit; scroll to zoom.":"No reconstruction yet.";
+  updateCloudLabel();
   const reconstruction=cloud?.reconstruction;
   const confidence=reconstruction?.confidence_p10_p50_p90;
   el("cloud-details").textContent=reconstruction?[
@@ -195,7 +257,13 @@ function render(){
     Number.isFinite(reconstruction.inference_seconds)?`${reconstruction.inference_seconds.toFixed(1)} s inference`:null,
     `${(100*reconstruction.valid_fraction).toFixed(1)}% valid pixels`,
     confidence?`Learned confidence p10 / p50 / p90 ${confidence.map(x=>x.toFixed(2)).join(" / ")}`:null,
+    Number.isFinite(reconstruction.total_valid_points)?reconstruction.total_valid_points.toLocaleString()+" valid source points":null,
+    Number.isFinite(reconstruction.camera_span)?"Predicted camera span "+reconstruction.camera_span.toPrecision(3)+" "+(cloud.metric?"m":"model units"):null,
+    Number.isFinite(reconstruction.relative_camera_span)?"Span / median range "+(100*reconstruction.relative_camera_span).toFixed(1)+"%":null,
+    reconstruction.input_rgb_verified===true?"RGB association verified":reconstruction.input_rgb_verified===false?"RGB association not verified":null,
   ].filter(Boolean).join(" · "):"";
+  el("cloud-warnings").textContent=(reconstruction?.warnings||[]).join(" ");
+  el("cloud-warnings").hidden=!reconstruction?.warnings?.length;
   el("belief-status").textContent=out?.status||"UNKNOWN";el("gap").textContent=b?b.gap_s.toFixed(2)+" s":"—";el("score").textContent=out?.candidates?.length?out.candidates[0].score.toFixed(3):"—";
   el("robot-status").textContent=robot?.state||"—";
   el("belief-info").textContent=out?JSON.stringify({reason:out.reason,mean:b?.mean,observations:b?.observations,candidates:out.candidates?.length,best:out.candidates?.[0],simulated_robot:robot},null,2):"No fresh world belief.";

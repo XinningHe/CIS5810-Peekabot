@@ -124,3 +124,36 @@ def test_workstation_served_without_atlas_or_models():
         assert client.get("/api/v1/atlas/status").json()["stage"]=="idle"
         assert client.get("/api/v1/atlas/asset/../../secret").status_code==404
         assert client.post("/api/v1/atlas/action",json={"task":"track"}).status_code==409
+
+
+def test_refresh_preview_preserves_geometry_stages(tmp_path, monkeypatch):
+    workflow = AtlasWorkflow(Live(), tmp_path)
+    workflow.action({"task": "new"})
+    with pytest.raises(ValueError, match="Complete reconstruction"):
+        workflow.action({"task": "refresh_preview"})
+    workflow.completed.update({"scan", "reconstruct"})
+    (workflow.folder / "raw.npz").write_bytes(b"existing geometry")
+    launched = []
+    monkeypatch.setattr(workflow, "_interpreter", lambda kind: "atlas-python")
+    monkeypatch.setattr(workflow, "_launch", lambda stage, commands: launched.append((stage, commands)))
+    workflow.action({"task": "refresh_preview"})
+    assert launched[-1] == ("refresh_preview", [["atlas-python", workflow.worker, "preview",
+                                                str(workflow.folder), "--raw-preview"]])
+    assert workflow.completed == {"scan", "reconstruct"}
+    assert (workflow.folder / "raw.npz").read_bytes() == b"existing geometry"
+    workflow.completed.add("align")
+    workflow.action({"task": "refresh_preview"})
+    assert "--raw-preview" not in launched[-1][1][0]
+    workflow.live.alive = True
+    with pytest.raises(ValueError, match="Stop Peekabot"):
+        workflow.action({"task": "refresh_preview"})
+
+
+def test_cloud_revision_changes_on_atomic_replacement(tmp_path):
+    workflow = AtlasWorkflow(Live(), tmp_path)
+    workflow.action({"task": "new"})
+    assert workflow.status()["cloud_revision"] is None
+    workflow._json("cloud.json", {"points": []})
+    first = workflow.status()["cloud_revision"]
+    workflow._json("cloud.json", {"points": [[1, 2, 3]]})
+    assert workflow.status()["cloud_revision"] != first

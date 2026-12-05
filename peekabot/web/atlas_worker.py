@@ -275,26 +275,23 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                 write_json(folder/"belief.json",out)
 
 
-def preview(folder):
+def preview(folder, raw_only=False):
     """Write bounded scene, camera-trajectory and occupancy data for the browser."""
     from atlas.perception.scene import SceneBundle
     from atlas.perception.grid import VoxelMap
+    if __package__:
+        from .atlas_preview import build_preview
+    else:
+        from atlas_preview import build_preview
     folder=Path(folder)
-    name="metric.npz" if (folder/"metric.npz").exists() else "raw.npz"
-    b=SceneBundle.load(folder/name)
-    stride=max(1,int(np.ceil(np.sqrt(b.valid.size/12000))))
-    mask=b.valid[:,::stride,::stride]
-    pts=b.xyz[:,::stride,::stride][mask][:12000]
-    colors=b.rgb[:,::stride,::stride][mask][:12000]
-    confidence=b.confidence[:,::stride,::stride][mask][:12000]
-    data=dict(points=pts.tolist(),colors=colors.tolist(),metric=name=="metric.npz",
-              cameras=b.T_WC[:,:3,3].tolist(),map_id=b.meta["map_id"],
-              reconstruction=dict(backend=b.meta.get("backend"), device=b.meta.get("requested_device"),
-                                  inference_seconds=b.meta.get("inference_seconds"),
-                                  valid_fraction=float(b.valid.mean()),
-                                  confidence_p10_p50_p90=np.percentile(confidence, [10, 50, 90]).tolist()
-                                  if confidence.size else None))
-    if (folder/"voxels.npz").exists():
+    metric = not raw_only and all((folder/name).is_file()
+                                  for name in ("metric.npz", "voxels.npz", "room.ply"))
+    b=SceneBundle.load(folder/("metric.npz" if metric else "raw.npz"))
+    if metric:
+        b.require_metric()
+    data=build_preview(b)
+    data.update(metric=metric, map_id=b.meta["map_id"])
+    if metric:
         v=VoxelMap.load(folder/"voxels.npz")
         clear=v.ground_clearance(.45,.22)
         if clear.size<=100000:
@@ -323,6 +320,7 @@ def main():
     p.add_argument("--episode-id")
     p.add_argument("--robot-xy",type=float,nargs=2)
     p.add_argument("--robot-yaw",type=float,default=0.)
+    p.add_argument("--raw-preview",action="store_true")
     args=p.parse_args()
     if args.task=="calibrate":
         calibrate(args.folder,args.camera,args.columns,args.rows,args.square)
@@ -334,7 +332,7 @@ def main():
     elif args.task=="track":
         track(args.folder,args.episode,args.episode_id,args.robot_xy,args.robot_yaw)
     else:
-        preview(args.folder)
+        preview(args.folder,raw_only=args.raw_preview)
 
 
 if __name__=="__main__":

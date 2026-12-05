@@ -40,7 +40,7 @@ class AtlasWorkflow:
     def blocks_pipeline(self):
         """Prevent live startup during exclusive capture or offline geometry jobs."""
         with self.lock:
-            return self.busy and self.stage in ("calibrate","scan","reconstruct","align")
+            return self.busy and self.stage in ("calibrate","scan","reconstruct","align","refresh_preview")
 
     def _json(self,name,value):
         """Atomically publish JSON inside the active scene."""
@@ -151,6 +151,13 @@ class AtlasWorkflow:
             if belief and not 0 <= (time.perf_counter_ns()-belief["time_ns"])/1e9 <= 1.:
                 belief=None
             scan_count=len(list((self.folder/"scan").glob("keyframe_*.png"))) if self.folder else 0
+            cloud_revision=None
+            if self.folder:
+                try:
+                    stat=(self.folder/"cloud.json").stat()
+                    cloud_revision=f"{stat.st_mtime_ns}:{stat.st_size}:{stat.st_ino}"
+                except FileNotFoundError:
+                    pass
             return dict(run=self.folder.name if self.folder else None,stage=self.stage,
                         status=self.result,busy=self.busy,error=self.error,log=logs,
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
@@ -160,7 +167,7 @@ class AtlasWorkflow:
                         runtime=self._runtime(p),
                         saved=self.saved_scenes(),
                         preview=bool(self.folder and (self.folder/"preview.jpg").is_file()),
-                        cloud=bool(self.folder and (self.folder/"cloud.json").is_file()),
+                        cloud=cloud_revision is not None,cloud_revision=cloud_revision,
                         pose=self._read("pose.json") if self.folder and pose_current else None,
                         belief=belief,feet_proxy=p.get("atlas_feet_proxy",False))
 
@@ -218,7 +225,7 @@ class AtlasWorkflow:
                     self.process=None
                     self.error=error
                     self.result="error" if error else ("stopped" if self.cancel else "done")
-                    if not error and not self.cancel:
+                    if not error and not self.cancel and stage!="refresh_preview":
                         self.completed.add(stage)
                         if stage in ("calibrate","scan","reconstruct","align"):
                             try:
@@ -326,7 +333,7 @@ class AtlasWorkflow:
             if not self.folder:
                 raise ValueError("Create a scene session first")
             f=str(self.folder)
-            if task in ("calibrate","scan","reconstruct","align") and self.live.alive:
+            if task in ("calibrate","scan","reconstruct","align","refresh_preview") and self.live.alive:
                 raise ValueError("Stop Peekabot camera before this stage")
             rerun = task == "reconstruct" and body.get("rerun") is True and "align" not in self.completed
             if task in self.completed and task not in ("localize","track") and not rerun:
@@ -393,6 +400,13 @@ class AtlasWorkflow:
                         "--scan",str(self.folder/"scan"),"--source",str(source),"--revision",revision,
                         "--model-dir",str(model),"--device",device,"--output",str(self.folder/"raw.npz")],
                         [atlas_python,self.worker,"preview",f]])
+            elif task=="refresh_preview":
+                if "reconstruct" not in self.completed or not (self.folder/"raw.npz").is_file():
+                    raise ValueError("Complete reconstruction before refreshing preview")
+                command=[self._interpreter("atlas"),self.worker,"preview",f]
+                if "align" not in self.completed:
+                    command.append("--raw-preview")
+                self._launch(task,[command])
             elif task=="align":
                 if "reconstruct" not in self.completed:
                     raise ValueError("Reconstruct first")

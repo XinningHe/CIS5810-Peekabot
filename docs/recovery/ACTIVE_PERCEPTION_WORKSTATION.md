@@ -140,3 +140,30 @@ Use the [metrics toolkit](../../peekabot_metrics_toolkit/README.md) for existing
 recording, independent annotation and scoring entry points. Report the unit and
 timestamp source for each metric. Use trial-level summaries since adjacent
 frames from one capture share motion, lighting and occlusion conditions.
+
+
+## Reconstruction inspection (no additional inference)
+
+After loading a completed saved scene, stop the live camera and click **Refresh
+preview (no inference)**. This regenerates only the browser's bounded cloud
+artifact; it does not change raw geometry, metric alignment, or occupancy.
+Use Low / Normal / High point density and open **Reconstructed RGB views and
+camera poses**. The preview uses deterministic per-view balanced random sampling
+(up to 36,000 points), rather than a regular image grid. Selecting a processed
+RGB thumbnail highlights its optical camera frustum. The displayed thumbnail is
+not the original-resolution source image.
+
+Check RGB association verification, total valid source pixels, per-view coverage,
+predicted camera span and span relative to median sampled camera-to-point range.
+These are diagnostics: the 2% relative span and 25% valid-pixel warnings are
+heuristic flags, not acquisition rejection or metric certification. Older
+bundles without RGB verification metadata explicitly report it as unverified.
+If necessary, use **Reconstruct again** to run the corrected adapter on the same
+saved scan. The RGB check alone does not prove 3D geometry accuracy.
+
+For a new capture, translate through the room with overlapping views; include
+floor, obstacles and side walls. Do not simply rotate in place. The existing
+capture algorithm still uses apparent displacement, not verified translation.
+No changes were made to surveyed calibration, pose validation, world-frame
+tracking, occupancy safety gates, or planning. Markerless relocalization and
+automatic floor/scale validation remain separate follow-up work.
