@@ -128,8 +128,16 @@ def test_workstation_served_without_atlas_or_models():
     with TestClient(create_app(run_clock=False)) as client:
         response=client.get("/active-perception")
         assert response.status_code==200
-        assert "Active 3D perception" in response.text
+        assert "<title>Atlas × Peekabot — Active perception</title>" in response.text
+        assert 'src="/assets/active_perception.js"' in response.text
         assert client.get("/assets/active_perception.js").status_code==200
+        studio = client.get("/peekabot")
+        assert studio.status_code == 200
+        assert "<title>Peekabot</title>" in studio.text
+        assert 'id="raw-live"' in studio.text
+        assert 'id="world"' in studio.text
+        assert 'src="/assets/studio/main.js"' in studio.text
+        assert client.get("/assets/studio/main.js").status_code == 200
         assert client.get("/api/v1/atlas/status").json()["stage"]=="idle"
         assert client.get("/api/v1/atlas/asset/../../secret").status_code==404
         assert client.post("/api/v1/atlas/action",json={"task":"track"}).status_code==409
@@ -212,9 +220,12 @@ def test_import_video_is_separate_from_webcam_calibration(tmp_path, monkeypatch)
     assert workflow._read("session.json")["scan_source"] == "video"
     assert not path.exists()
     assert len(list((workflow.folder/"imported-videos").glob("*.mov"))) == 1
-    workflow.completed.add("scan")
-    with pytest.raises(ValueError, match="already has a scan"):
-        workflow.validate_video_import(run)
+    # Neither existing scan geometry nor imported scene geometry may be
+    # overwritten by a legacy video import.
+    for completed_stage in ("scan", "import_scene"):
+        workflow.completed = {"calibrate", completed_stage}
+        with pytest.raises(ValueError, match="already has geometry"):
+            workflow.validate_video_import(run)
 
 
 def test_video_import_route_rejects_invalid_requests(tmp_path, monkeypatch):
