@@ -69,6 +69,22 @@ export function recoveryView(s,cloud,online){
   return result;
 }
 export function renderRecovery(scene,view){
-  const ids=["search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","occluding-voxel"];
+  const ids=["search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","occluding-voxel","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
   for(const id of ids){const l=view.layers.find(x=>x.id===id);if(l)scene.setLayer(id,l);else scene.removeLayer(id);}
+}
+
+/** The pinned proposal is presentation-only; current belief remains independent. */
+export function demoPresentation(pinned,live,showLive){
+ if(!pinned)return live;
+ const layers=[...pinned.view.layers];
+ if(showLive){
+   for(const l of live.layers.filter(x=>["search-region","uncertainty","target-marker","observed-trail","forecast"].includes(x.id))){
+     const colors=new Float32Array(l.colors.length);
+     for(let i=0;i<colors.length;i+=3)colors.set([.40,.80,.69],i);
+     const positions=new Float32Array(l.positions);
+     for(let i=2;i<positions.length;i+=3)positions[i]+=.045;
+     layers.push({...l,id:"live-"+l.id,colors,positions});
+   }
+ }
+ return {...pinned.view,layers,recovery:"Proposal pinned",detail:"Pinned at frame "+pinned.frame+" · "+pinned.view.detail+" · Live: "+(live.target||"no current spatial belief")};
 }

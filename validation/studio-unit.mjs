@@ -81,3 +81,16 @@ console.log("PASS: conditional search region and advisory action details");
 const unsupported=recoveryView({...newDemo,belief:{...newDemo.belief,search_policy:"map_conditioned",search_region:null,candidates:[]}},demoCloud,true);
 assert.ok(!unsupported.layers.some(l=>l.id==="uncertainty"));
 assert.match(unsupported.detail,/No map-supported target region/);
+
+const {demoPresentation}=await load("recovery.js");
+assert.equal(worldReadiness({...ready,feetProxy:false,targetHeight:184}).ready,true);
+assert.equal(worldReadiness({...ready,targetHeight:90}).ready,false);
+const snapshot={view:searchView,frame:7,candidate:newDemo.belief.candidates[0]};
+const noLive=demoPresentation(snapshot,{target:"Observed",layers:[]},false);
+assert.equal(noLive.recovery,"Proposal pinned");
+assert.equal(noLive.layers.length,searchView.layers.length);
+const liveView=demoPresentation(snapshot,searchView,true);
+assert.ok(liveView.layers.some(l=>l.id==="live-search-region"));
+assert.ok(!liveView.layers.some(l=>l.id==="live-candidate-heading"));
+assert.match(liveView.detail,/Pinned at frame 7/);
+console.log("PASS: target height readiness and independently pinned/live display");

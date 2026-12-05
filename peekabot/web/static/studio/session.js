@@ -41,7 +41,7 @@ export class ExperimentRecorder{
 }
 
 /** Every prerequisite is explicit; enrollment and pose confirmation may occur in either order. */
-export function worldReadiness({online,pending,status,cloud,placement,pipeline,feetProxy}){
+export function worldReadiness({online,pending,status,cloud,placement,pipeline,feetProxy,targetHeight}){
  if(!online)return {ready:false,message:"Connect to local server"};
  if(!cloud?.demo||!cloud?.planning_grid)return {ready:false,message:"Import scene and build planning map"};
  if(pending)return {ready:false,message:"Preparing spatial tracking…"};
@@ -50,15 +50,17 @@ export function worldReadiness({online,pending,status,cloud,placement,pipeline,f
   if(status.belief?.status==="OBSERVED")return {ready:false,message:"Spatial tracking ready · walk behind obstacle"};
   if(status.belief?.status==="PREDICTED")return {ready:false,message:"Target lost · estimating search region"};
   const reason=status.belief?.reason;
+  if(reason==="no_usable_height_landmark")return {ready:false,message:status.belief?.debug?.pose_error?"Pose model: "+status.belief.debug.pose_error:"Show nose or both shoulders · check camera height and tilt"};
   if(reason==="footpoint_proxy_not_enabled_or_clipped")return {ready:false,message:"Stand back · full body and feet must be visible"};
   if(reason&&reason!=="no_identity_observation")return {ready:false,message:"Waiting for ground observation: "+reason};
-  return {ready:false,message:"Waiting for verified full-body ground observation"};
+  return {ready:false,message:"Waiting for verified anatomical landmark"};
  }
  if(status?.busy)return {ready:false,message:"Preparing spatial tracking…"};
  if(!placement?.confirmed)return {ready:false,message:"Place and confirm fixed camera pose"};
  if(pipeline?.status!=="running")return {ready:false,message:"Start camera"};
  if(!pipeline.stationary)return {ready:false,message:"Confirm camera is stationary"};
- if(!feetProxy)return {ready:false,message:"Enable full-body ground proxy"};
+ if(targetHeight!==undefined){if(!Number.isFinite(targetHeight)||targetHeight<120||targetHeight>230)return {ready:false,message:"Enter target height 120–230 cm"};}
+ else if(!feetProxy)return {ready:false,message:"Enable full-body ground proxy"};
  if(!pipeline.reference_token)return {ready:false,message:"Enroll yourself or select a target"};
  if(!pipeline.frame_token||pipeline.frame_stale)return {ready:false,message:"Waiting for fresh analyzed frame"};
  return {ready:true,message:"Ready to start spatial tracking"};

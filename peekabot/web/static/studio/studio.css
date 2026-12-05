@@ -29,3 +29,5 @@ main{max-width:1900px;margin:auto;padding:17px 24px 20px}.toolbar{display:flex;j
 #expand-map{font-size:11px;padding:5px 8px}
 #recovery-detail,#world-note{padding:3px 12px;font-size:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.workspace.map-focus{grid-template-columns:1fr!important}.workspace.map-focus .camera-pane{grid-column:1;grid-row:2}.workspace.map-focus .planning-pane{grid-column:1;grid-row:1}.workspace.map-focus .planning-pane .viewport{height:65vh}}
+
+#target-height{width:64px}#pin-status i{display:inline-block;width:10px;height:3px;margin-left:7px;vertical-align:middle}.pin-path{background:#6bcdff}.pin-region{background:#e0b866}.live-region{background:#67cdb0}
