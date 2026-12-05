@@ -440,6 +440,9 @@ class AtlasWorkflow:
                 device=body.get("device","auto")
                 if device not in ("auto","cpu","mps","cuda"):
                     raise ValueError("Invalid inference device")
+                max_views=body.get("max_views")
+                if max_views is not None and (type(max_views) is not int or not 3<=max_views<=24):
+                    raise ValueError("Reconstruction view limit must be 3–24")
                 if (self.folder/"raw.npz").exists() and not rerun:
                     # A prior preview failure must not require repeating inference.
                     self._launch(task,[[self._interpreter("atlas"),self.worker,"preview",f]])
@@ -456,10 +459,12 @@ class AtlasWorkflow:
                                 path.rename(archive/name)
                         self.completed.discard("reconstruct")
                         self._persist()
-                    self._launch(task,[[interpreter,"-m","atlas.perception.reconstruct","mapanything",
+                    command=[interpreter,"-m","atlas.perception.reconstruct","mapanything",
                         "--scan",str(self.folder/"scan"),"--source",str(source),"--revision",revision,
-                        "--model-dir",str(model),"--device",device,"--output",str(self.folder/"raw.npz")],
-                        [atlas_python,self.worker,"preview",f]])
+                        "--model-dir",str(model),"--device",device,"--output",str(self.folder/"raw.npz")]
+                    if max_views is not None:
+                        command.extend(["--max-views",str(max_views)])
+                    self._launch(task,[command,[atlas_python,self.worker,"preview",f]])
             elif task=="refresh_preview":
                 if "reconstruct" not in self.completed or not (self.folder/"raw.npz").is_file():
                     raise ValueError("Complete reconstruction before refreshing preview")

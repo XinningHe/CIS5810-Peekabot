@@ -218,3 +218,29 @@ def test_video_import_route_rejects_invalid_requests(tmp_path, monkeypatch):
         assert client.post(endpoint, params=dict(params, static_room=False), content=b"x").status_code == 409
         assert client.post(endpoint, params=params, content=b"", headers={"content-length":"536870913"}).status_code == 413
         assert client.post(endpoint, params=dict(params,run="bad"), content=b"x").status_code == 409
+
+
+def test_reconstruction_view_budget_is_forwarded_without_rescan(tmp_path, monkeypatch):
+    workflow=AtlasWorkflow(Live(),tmp_path)
+    workflow.action({"task":"new"})
+    workflow.completed.add("scan")
+    scan=workflow.folder/"scan"
+    scan.mkdir()
+    manifest=scan/"scan.json"
+    manifest.write_text('{"keyframes":[]}')
+    monkeypatch.setattr(workflow,"_interpreter",lambda kind:"atlas-python")
+    monkeypatch.setattr(workflow,"_reconstruction_config",
+                        lambda:("map-python","source","model","revision"))
+    launched=[]
+    monkeypatch.setattr(workflow,"_launch",lambda stage,commands:launched.append((stage,commands)))
+    for invalid in (2,25,6.0,True,"6"):
+        with pytest.raises(ValueError,match="view limit"):
+            workflow.action({"task":"reconstruct","max_views":invalid})
+    assert not launched
+    workflow.action({"task":"reconstruct","max_views":6})
+    cmd=launched[-1][1][0]
+    assert cmd[cmd.index("--max-views")+1]=="6"
+    assert manifest.read_text()=='{"keyframes":[]}'
+    assert workflow.completed=={"scan"}
+    workflow.action({"task":"reconstruct"})
+    assert "--max-views" not in launched[-1][1][0]

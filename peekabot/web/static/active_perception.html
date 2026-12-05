@@ -30,7 +30,7 @@ pre{white-space:pre-wrap;overflow:auto;max-height:180px;font-size:12px;color:#b1
 <header>
 <div class="bar"><h1>Atlas × Peekabot</h1><span id="status" role="status">Connecting…</span></div>
 <div class="bar"><div class="line"><button data-action="new" class="secondary">New scene session</button><select id="saved" aria-label="Saved scenes"><option value="">Saved scene…</option></select><button data-action="load" class="secondary">Load scene</button></div>
-<div class="line"><button id="import-video">Import video</button><input id="video-file" type="file" accept=".mov,.mp4,.m4v,.avi,video/quicktime,video/mp4,video/x-msvideo" hidden><button data-action="scan" class="secondary">Scan room</button><button data-action="reconstruct">Reconstruct scene</button><button class="danger" data-action="stop">Stop Atlas job</button></div></div>
+<div class="line"><button id="import-video">Import video</button><input id="video-file" type="file" accept=".mov,.mp4,.m4v,.avi,video/quicktime,video/mp4,video/x-msvideo" hidden><button data-action="scan" class="secondary">Scan room</button><select id="reconstruction-views" aria-label="Reconstruction view budget" title="Limits inference only; all captured frames remain saved"><option value="3">3 views</option><option value="4">4 views</option><option value="6" selected>6 views (default)</option><option value="8">8 views</option><option value="12">12 views</option><option value="">All views</option></select><button data-action="reconstruct">Reconstruct scene</button><button class="danger" data-action="stop">Stop Atlas job</button></div></div>
 <p id="error" role="alert"></p>
 </header>
 <main>

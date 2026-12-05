@@ -205,3 +205,16 @@ Phone scan camera identity is unique and carries no webcam intrinsics. The
 existing calibrated webcam and surveyed metric workflow remain independent;
 markerless localization, floor estimation, uncertainty and trajectory
 integration are deliberately deferred until video reconstruction is validated.
+
+
+## MPS memory-constrained reconstruction
+
+The reconstruction view budget beside Reconstruct scene defaults to 6. It is
+independent of the capture keyframe count. All saved frames remain unchanged.
+Select 4 or 3 if MPS reports out of memory; larger budgets or All views are
+explicit experiments. The subset spans the saved frame sequence and is
+reconstructed jointly in one coordinate frame. Subsampling can reduce overlap
+and coverage; inspect the gallery and geometry. Do not disable the MPS
+allocator's memory limit. No automatic device fallback or independent-map
+merging is performed. Existing CLI/API callers that omit max_views retain
+full-view behavior.

@@ -62,7 +62,9 @@ function payload(task){
     if(!el("static").checked)throw Error("Confirm that the room is empty of moving people");
     return {task,camera:num("camera"),keyframes:num("keyframes"),static_room:true,preview:true};
   }
-  if(task==="reconstruct")return {task,device:el("device").value,rerun:state.completed?.includes("reconstruct")===true};
+  if(task==="reconstruct")return {task,device:el("device").value,
+    max_views:el("reconstruction-views").value===""?null:Number(el("reconstruction-views").value),
+    rerun:state.completed?.includes("reconstruct")===true};
   if(task==="align"){
     const markers=Array.from({length:9},(_,id)=>({id,world_xyz_m:["x","y","z"].map(a=>num("tag-"+id+"-"+a))}));
     return {task,survey:{fit:markers.slice(0,6),holdout:markers.slice(6)},
@@ -260,6 +262,7 @@ function render(){
   allowed.simulate=allowed.plan&&!!out?.candidates?.length&&!!robot&&robot.state!=="moving";
   allowed.refresh_preview=!busy&&!live&&completed.includes("reconstruct")&&runtime.atlas?.configured;
   el("import-video").disabled=pending||busy||live||!runtime.atlas?.configured||completed.includes("scan");
+  el("reconstruction-views").disabled=busy||live;
   const cameraLocked=busy||completed.includes("calibrate")||(completed.includes("scan")&&state.scan_source!=="video");
   if(shownRun!==state.run||cameraLocked){shownRun=state.run;el("camera").value=state.camera??0;}
   el("camera").disabled=cameraLocked||live;syncCamera();

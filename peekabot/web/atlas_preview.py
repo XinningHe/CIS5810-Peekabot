@@ -85,6 +85,9 @@ def build_preview(bundle):
                            translation_from_previous=float(np.linalg.norm(cameras[i]-cameras[i-1])) if i else None,
                            frustum=camera_frustum(bundle.K[i], bundle.T_WC[i], w, h, scale*.10)))
     warnings = []
+    source_count = bundle.meta.get("source_view_count", n)
+    if source_count > n:
+        warnings.append(f"Reconstructed {n} of {source_count} saved views; reduced view budget may omit geometry.")
     verified = bundle.meta.get("input_rgb_verified") is True
     if not verified:
         warnings.append("RGB-to-input verification not recorded; rerun reconstruction to check source association.")
@@ -95,6 +98,7 @@ def build_preview(bundle):
     return dict(points=pts.tolist(), colors=colors.tolist(), cameras=cameras.tolist(), frames=frames,
                 reconstruction=dict(backend=bundle.meta.get("backend"), device=bundle.meta.get("requested_device"),
                                     inference_seconds=bundle.meta.get("inference_seconds"),
+                                    source_view_count=source_count, reconstructed_view_count=n,
                                     valid_fraction=float(bundle.valid.mean()), total_valid_points=int(bundle.valid.sum()),
                                     confidence_p10_p50_p90=np.percentile(conf, [10,50,90]).tolist() if len(conf) else None,
                                     input_rgb_verified=verified, camera_span=span, relative_camera_span=ratio,
