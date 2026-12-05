@@ -39,6 +39,7 @@ class PipelineConfig:
     device: str = "auto"
     stationary: bool = False
     motion_policy: str = "gap_tolerant"
+    independent_preview: bool = False
 
 
 class RealPipelineRuntime:
@@ -57,6 +58,9 @@ class RealPipelineRuntime:
         from peekabot.tracker.byte_tracker import PersonTracker
 
         self.capture = self.detector = self.verifier = None
+        self.preview = None
+        self.preview_sequence = 0
+        self.capture_stamp_ns = None
         try:
             if config.source == "video" and not Path(config.video_path).is_file():
                 raise FileNotFoundError("Recorded video does not exist")
@@ -100,6 +104,10 @@ class RealPipelineRuntime:
             )
             self.detector.warmup(frame_shape)
             self.verifier.warmup()
+            if config.source == "webcam" and config.independent_preview:
+                from .live_preview import LatestCamera
+
+                self.preview = LatestCamera(self.capture)
             self.metadata = dict(
                 detector_config_id=self.detector.config_id,
                 detector_versions=dict(self.detector.runtime_versions),
@@ -115,6 +123,12 @@ class RealPipelineRuntime:
 
     def read(self):
         """Return an acquired BGR frame, or None at EOF/camera failure."""
+        if self.preview is not None:
+            sample = self.preview.read_after(self.preview_sequence)
+            if sample is None:
+                return None
+            self.preview_sequence, self.capture_stamp_ns, bgr = sample
+            return bgr
         ok, bgr = self.capture.read()
         return bgr if ok else None
 
@@ -128,6 +142,9 @@ class RealPipelineRuntime:
     def close(self):
         """Release partial initialization as well as normally running models."""
         failure = None
+        if self.preview is not None:
+            self.preview.close()
+            self.preview = None
         for name in ("capture", "detector", "verifier"):
             resource = getattr(self, name, None)
             if resource is not None:
@@ -228,6 +245,7 @@ class PipelineSession:
                     prediction=None,
                     reference_token=None,
                     source=config.source,
+                    preview_enabled=config.source == "webcam" and config.independent_preview,
                     camera=config.camera,
                     motion_policy=config.motion_policy,
                     stationary=config.stationary,
@@ -284,6 +302,10 @@ class PipelineSession:
         with self._view_lock:
             view = deepcopy(self._view)
         info = view.get("pipeline", {})
+        runtime = getattr(self, "runtime", None)
+        preview = getattr(runtime, "preview", None)
+        if info.get("preview_enabled") and preview is not None and info.get("run_id") == self.run_id:
+            info["preview"] = preview.info()
         if self._depth is not None:
             info["depth"] = self._depth.snapshot()
             if (
@@ -339,8 +361,10 @@ class PipelineSession:
             while not self._stop.is_set():
                 began = self.clock()
                 bgr = runtime.read()
-                stamp = time.perf_counter_ns()
+                stamp = getattr(runtime, "capture_stamp_ns", None) or time.perf_counter_ns()
                 captured_at = self.clock()
+                if getattr(runtime, "capture_stamp_ns", None) is not None:
+                    captured_at -= max(0., (time.perf_counter_ns()-stamp)/1e9)
                 if self._stop.is_set():
                     break
                 if bgr is None:
@@ -401,7 +425,7 @@ class PipelineSession:
                         tracks,
                         upstream_available=result.status is DetectorStatus.OK,
                     )
-                    # Export every acquired frame, not the downsampled browser view.
+                    # Export every analyzed frame, not the independent raw preview.
                     # Bounding-box bottom is a proxy, never a verified foot location.
                     from peekabot.recovery.atlas_evidence import frame_evidence
 
@@ -709,6 +733,19 @@ class PipelineSession:
             self.atlas_feet_proxy = bool(enabled)
             self.log.write("operator_action", action="atlas_feet_proxy", value=bool(enabled))
             self._publish()
+
+    def preview_feed(self, run_id):
+        """Return a run-scoped latest raw JPEG without taking the inference lock."""
+        if run_id != self.run_id or self._stop.is_set():
+            return False, None
+        runtime = getattr(self, "runtime", None)
+        preview = getattr(runtime, "preview", None)
+        if preview is None:
+            return False, None
+        packet = preview.packet()
+        if run_id != self.run_id or self._stop.is_set() or runtime is not self.runtime:
+            return False, None
+        return True, packet
 
     def jpeg(self, run_id, token, reference=False):
         """Return only a retained frame/reference from the current run."""

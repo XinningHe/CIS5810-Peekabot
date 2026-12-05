@@ -23,4 +23,12 @@ export class Store{
   async run(fn){if(this.pending)return false;this.pending=true;this.version++;this.error="";this.emit();try{const s=await fn();if(s)this.accept(s);return true;}catch(e){this.error=String(e.message||e);return false;}finally{this.pending=false;this.emit();}}
   async poll(){const v=this.version;if(this.pending)return;try{const s=await this.api.status();if(v===this.version&&!this.pending){if(!this.online)this.error="";this.accept(s);}}catch(e){if(v===this.version&&!this.pending){this.online=false;this.error="Local server unavailable: "+e.message;this.emit();}}}
 }
-export class Registry{constructor(){this.modules=new Map();}register(m){if(!m.id||!m.label||typeof m.render!=="function"||this.modules.has(m.id))throw Error("Invalid or duplicate workspace");this.modules.set(m.id,m);return this;}get(id){return this.modules.get(id);}}
+/** Modules contribute to a single experiment; the shell owns media and navigation. */
+export class Registry{
+  constructor(){this.modules=new Map();}
+  register(m){if(!m.id||!m.label||typeof m.render!=="function"||this.modules.has(m.id))throw Error("Invalid or duplicate module");this.modules.set(m.id,m);return this;}
+  get(id){return this.modules.get(id);}
+  collect(ctx){const result={actions:[],steps:[],notes:[]};for(const m of this.modules.values()){const c=m.render(ctx)||{};for(const k of Object.keys(result))if(c[k])result[k].push(...c[k]);}return result;}
+}
+export function evidenceMode(s,online){return !online?"offline":liveActive(s)?"live":"capture";}
+

@@ -11,22 +11,29 @@ zoom, fit, model-Z view, point density and camera frustums. Model Z is not
 assumed to be gravity. Point data and coordinate frames are not modified.
 A saved scene restores processed RGB views; original video playback is
 browser-session-local. Use Refresh preview for older saved artifacts.
-Observe starts/stops the existing live inference pipeline and shows image-space
-detections associated with the same frame token. Enrollment, metric localization,
-motion and recovery integration are not implemented in the new workspace.
-Recover is an explicit pending workspace, not a synthetic demo.
+One page contains capture, reconstruction and live camera controls. Start the camera
+without switching tabs; the reconstructed world remains mounted. Live video uses
+native captured pixel dimensions, a latest-frame camera buffer and an independent
+JPEG encoder/stream. The actual frame rate depends on the camera, encoding and
+browser; no fixed FPS or sensor-native mode is guaranteed. Inspect the separate
+analyzed-frame detail for exact-token detections. No boxes are copied onto newer
+raw frames. Stopping clears the raw stream. Keyframe selection highlights the
+camera pose without replacing a live feed. Enrollment, metric localization,
+motion and recovery integration remain pending in the new frontend.
 
 Module boundaries: core.js owns API, shared state and gates; scene.js owns
 display-only GPU geometry; evidence.js owns media; workspaces.js contains
-registry plugins (id, label, description, render(ctx), optional leave(ctx));
+registry plugins (id, label, render(ctx) returning actions, steps and notes);
 main.js composes the shell, timeline, settings and controls; studio.css defines
-the responsive visual system. Register a future module in main.js. Publish
+the responsive visual system. Register a future module in main.js. Modules contribute to the same page; no workspace tabs. Publish
 validated line overlays using scene.setLayer(id,{positions,colors,visible})
 with matching Float32Array triples, pairs of vertices per segment. Overlay
 layers clear when the artifact changes. Plugins must republish only current
 world-frame evidence; do not equate model units with verified metres.
 
-No reconstruction or tracking backend changes. No CDN, build system or new
+No reconstruction or tracking algorithm changes. Independent preview is opt-in;
+legacy camera and recorded-video processing remain on the original acquisition path.
+The scan-job diagnostic preview remains separate and bounded. No CDN, build system or new
 runtime package. If WebGL fails, use the legacy workspace.
 Run node validation/studio-unit.mjs and, with Playwright installed and local
 server running, node validation/studio-browser.cjs (mock APIs, not hardware).

@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -107,6 +107,7 @@ class PipelineStartInput(EpochInput):
     device: Literal["cpu", "auto", "mps", "cuda"] = "auto"
     stationary: StrictBool = False
     motion_policy: Literal["baseline", "gap_tolerant"] = "gap_tolerant"
+    independent_preview: StrictBool = False
 
 
 class PipelineCommandInput(EpochInput):
@@ -535,6 +536,28 @@ def create_app(
                 body.run_id, body.epoch, body.feet_visible, body.assume_behind
             )
         )
+
+    @app.get("/api/v1/pipeline/live.mjpg")
+    async def pipeline_live_preview(run_id: str, request: Request):
+        """Native-resolution raw frames; never substitute inference annotations."""
+        active, _ = live.preview_feed(run_id)
+        if not active:
+            raise HTTPException(409, "Independent preview unavailable")
+
+        async def stream():
+            sequence = None
+            while not await request.is_disconnected():
+                active, packet = live.preview_feed(run_id)
+                if not active:
+                    break
+                if packet is not None and packet[0] != sequence:
+                    sequence, _, data, _, _ = packet
+                    yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " +
+                           str(len(data)).encode("ascii") + b"\r\n\r\n" + data + b"\r\n")
+                await asyncio.sleep(.015)
+
+        return StreamingResponse(stream(), media_type="multipart/x-mixed-replace; boundary=frame",
+                                 headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/pipeline/frames/{token}.jpg")
     def pipeline_frame(token: str, run_id: str):
