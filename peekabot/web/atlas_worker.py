@@ -4,6 +4,7 @@ Run this file with the selected Python interpreter; Atlas is imported only for
 scene operations. No synthetic camera, pose or reconstruction fallback.
 """
 import argparse
+from collections import deque
 import json
 from pathlib import Path
 import time
@@ -190,7 +191,10 @@ def track(folder, episode, robot_xy, robot_yaw):
     runtime=EvidenceSession(SceneBundle.load(folder/"metric.npz"),
         VoxelMap.load(folder/"voxels.npz"),json.loads((folder/"pose.json").read_text()),
         mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw)
-    with open(episode) as f:
+    trail=deque(maxlen=120)
+    last_uid=None
+    log=folder/("beliefs-"+str(uuid.uuid4())+".jsonl")
+    with open(episode) as f, log.open("x") as record:
         f.seek(0,2)
         while True:
             pos=f.tell()
@@ -206,6 +210,14 @@ def track(folder, episode, robot_xy, robot_yaw):
                 runtime.robot_yaw=settings.get("robot_yaw",0.)
             out=runtime.consume(json.loads(line))
             if out is not None:
+                if out["target_uid"]!=last_uid:
+                    trail.clear()
+                    last_uid=out["target_uid"]
+                if out["measurement_accepted"] and out["belief"] is not None:
+                    trail.append(dict(time_ns=out["time_ns"],xy=out["belief"]["mean"][:2]))
+                out["observed_filter_trail"]=list(trail)
+                record.write(json.dumps(out,allow_nan=False)+"\n")
+                record.flush()
                 write_json(folder/"belief.json",out)
 
 
@@ -225,8 +237,14 @@ def preview(folder):
         v=VoxelMap.load(folder/"voxels.npz")
         clear=v.ground_clearance(.45,.22)
         if clear.size<=100000:
+            z0=int(np.floor((.12-v.origin[2])/v.resolution))
+            z1=int(np.floor((.45-v.origin[2])/v.resolution))
+            layer=v.state[:,:,z0:z1+1]
+            occupancy=np.zeros(clear.shape,dtype=np.uint8)
+            occupancy[(layer==1).all(axis=2)]=1
+            occupancy[(layer==2).any(axis=2)]=2
             data["grid"]=dict(origin=v.origin[:2].tolist(),resolution=v.resolution,
-                              clear=clear.astype(int).tolist())
+                              clear=clear.astype(int).tolist(),occupancy=occupancy.tolist())
     write_json(folder/"cloud.json",data)
 
 
