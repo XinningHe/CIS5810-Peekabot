@@ -28,5 +28,6 @@ jobs:
         run: python -m pytest -ra
       - name: Existing JavaScript guards
         run: |
+          node --check peekabot/web/static/active_perception.js
           node scripts/test_pipeline_ui.cjs
           node scripts/test_depth_ui.cjs
