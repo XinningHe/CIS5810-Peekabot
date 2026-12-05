@@ -51,12 +51,17 @@ def test_identity_supervisor_and_rebinding(bridge):
     _, accepted, state = value.update(f, [t])
     assert state["state"] == "COAST" and accepted is None
     assert len(value.memory.history) == 4  # mismatch cannot contaminate motion input
-    for i in range(5, 8):
+    target_uid = value.verifier.target_uid
+    for i, track_id in enumerate((7, 8, 7, 7, 7, 7, 7), start=5):
         clock[0] += .1
-        f, t = observation(i, track_id=7)
-        _, accepted, state = value.update(f, [t])
-        if i < 7:
+        f, t = observation(i, track_id=track_id)
+        evidence, accepted, state = value.update(f, [t])
+        assert evidence.status.value == "MATCH" and evidence.target_uid == target_uid
+        if i < 9:
             assert accepted is None and value.memory.track_id == 1
+            assert state["state"] not in ("VERIFY", "TRACK")
+        elif i < 11:
+            assert accepted["track_id"] == 7 and state["state"] == "VERIFY"
     assert state["state"] == "TRACK" and value.memory.track_id == 7
     assert accepted["track_id"] == 7
     assert value.controller.scene == scene

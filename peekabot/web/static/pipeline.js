@@ -16,14 +16,17 @@ function drawPipelineFrame(image, frame, epoch) {
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
   ctx.drawImage(image, 0, 0);
+  const identity = frame.identity;
   for (const track of frame.tracks) {
     const [x1, y1, x2, y2] = track.bbox_xyxy;
-    ctx.strokeStyle = track.track_id === frame.identity?.bound_track_id ? "#ffe29a" : "#7ddbc4";
+    const isSelected = !frame.frame_stale && identity?.status === "MATCH" &&
+      track.track_id === identity.candidate_track_id && track.track_id === identity.bound_track_id;
+    ctx.strokeStyle = isSelected ? "#ffe29a" : "#7ddbc4";
     ctx.lineWidth = 3;
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
     ctx.font = "20px system-ui";
     ctx.fillStyle = ctx.strokeStyle;
-    ctx.fillText(`ID ${track.track_id}`, x1 + 4, Math.max(24, y1 - 8));
+    ctx.fillText(`${isSelected ? "Selected person · " : ""}Track ${track.track_id}`, x1 + 4, Math.max(24, y1 - 8));
   }
   const prediction = frame.prediction;
   if (!frame.frame_stale && prediction?.coordinate_frame === "original_image_pixels" &&
@@ -93,7 +96,7 @@ function renderPipeline(data) {
     identity?.status || (data.target_id && p ? "AWAITING FRAME" : "NOT ENROLLED");
   const pending = identity?.status === "MATCH" && identity.candidate_track_id !== identity.bound_track_id;
   element("identity-reason").textContent = p?.frame_stale ? "No fresh video. The last identity result is not current confirmation." :
-    pending ? `MATCH; rebinding to ID ${identity.candidate_track_id} is pending approval.` :
+    pending ? `Appearance matches the selected person. Waiting to confirm track ${identity.candidate_track_id}.` :
     identity?.unknown_reason || identity?.error_message || (identity ?
       (identity.rebind_approved ? "New tracker binding approved by the verifier." :
         identity.status === "MATCH" ? `Current appearance matches; tracker binding ID ${identity.bound_track_id} is approved.` : "Appearance does not match the selected gallery.") :

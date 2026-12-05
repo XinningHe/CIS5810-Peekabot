@@ -43,11 +43,11 @@ the example's supplied world target, not the moving person's pixel prediction.
 
 | Display | Meaning |
 | --- | --- |
-| Green person boxes | Current tracker observations |
-| Gold box | Approved tracker binding; color alone is not fresh identity confirmation |
+| Green person boxes | Current tracker observations with temporary track numbers |
+| Gold box | Current match on the selected person's approved tracker binding |
 | Selected-person crop | Enrollment reference, not a new observation |
 | MATCH / MISMATCH / UNKNOWN | Current appearance evidence; inspect the reason and competing scores |
-| Pending rebinding | Appearance matches a new tracker ID, but motion history waits for approved binding |
+| Pending rebinding | Appearance matches a new track. Recovery confirmation and motion history wait for the binding to be approved |
 | Green trail / blue forecast | Accepted observations / constant-velocity future positions |
 | Magenta center/circle | Current pixel estimate and heuristic search region; not a probability interval |
 | STALE FRAME | Video is old; cached prediction and clicking are disabled |

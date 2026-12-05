@@ -106,10 +106,9 @@ feeds identity, supervisor decisions or supplied planner target. Native baseline
 recording remains pixel-only; browser `scene_measurement` logs use offline,
 independent `scene-score` labels. See [ITERATIONS.md](ITERATIONS.md).
 
-Identity confirmation and accepted motion input are separate gates: MATCH can
-confirm identity while new-ID rebinding is pending; motion history updates
-only when the candidate is on the approved binding. Source changes and duplicate
-frames are rejected. Unavailable inference ticks the watchdog; missing,
+Supervisor confirmation and motion history both require a MATCH on the approved
+tracker binding. A pending match remains visible as appearance evidence. Source
+changes and duplicate frames are rejected. Unavailable inference ticks the watchdog; missing,
 mismatched, or ambiguous target evidence is unconfirmed.
 
 The browser pipeline APIs are implemented by `peekabot.web.pipeline.PipelineSession`

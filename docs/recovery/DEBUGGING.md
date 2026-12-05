@@ -41,8 +41,8 @@ incorrect supplied map target.
   from affecting another selection or waypoint.
 - **Unknown evidence:** failed/stale inference advances the watchdog. Valid but
   missing, rejected, or ambiguous target evidence is unconfirmed.
-- **Identity and motion gates:** MATCH supports supervisor confirmation; motion
-  samples additionally require the approved tracker binding.
+- **Identity and motion gates:** Supervisor confirmation and motion samples both
+  require a MATCH on the approved tracker binding.
 - **Independent outcomes:** system states are decisions. Frame-level human labels
   establish correctness for metrics; arriving at a waypoint does not prove recovery.
 

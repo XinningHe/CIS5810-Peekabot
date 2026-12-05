@@ -465,8 +465,8 @@ def IdentityRecoveryBridge.update(self, frame, tracks, *, upstream_available=Tru
 
 Return (identity result, accepted track or None, recovery snapshot).
 
-MATCH drives supervisor confirmation. Motion history has an additional
-binding gate: the verifier must approve which tracker ID owns the UID.
+Supervisor confirmation and motion history both require a MATCH on the
+approved tracker binding.
 Reject reordered frames/source changes before calling the verifier.
 
 ## peekabot/recovery/motion_bridge.py

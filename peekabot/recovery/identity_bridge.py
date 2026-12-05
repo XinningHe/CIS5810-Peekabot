@@ -33,8 +33,8 @@ class IdentityRecoveryBridge:
     def update(self, frame, tracks, *, upstream_available=True):
         """Return (identity result, accepted track or None, recovery snapshot).
 
-        MATCH drives supervisor confirmation. Motion history has an additional
-        binding gate: the verifier must approve which tracker ID owns the UID.
+        Supervisor confirmation and motion history both require a MATCH on the
+        approved tracker binding.
         Reject reordered frames/source changes before calling the verifier.
         """
         if self.source_id is not None and frame.source_id != self.source_id:
@@ -68,7 +68,7 @@ class IdentityRecoveryBridge:
         if self.controller.target_id is None or unavailable:
             state = self.controller.tick()
         else:
-            state = self.controller.observe(result.target_confirmed,
+            state = self.controller.observe(accepted is not None,
                                             frame.frame_id, frame.source_id)
         self.log.write("supervisor", t_capture_ns=frame.t_capture_ns,
                        frame_id=frame.frame_id, previous_state=before, snapshot=state)
