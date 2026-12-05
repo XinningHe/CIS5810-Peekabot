@@ -45,10 +45,12 @@ export function recoveryView(s,cloud,online){
     if(p.length)result.layers.push({id,positions:new Float32Array(p),colors:new Float32Array(c)});
   };
   layer("observed-trail",(b.observed_filter_trail||[]).map(p=>p.xy),[.88,.9,.91]);
-  if(finiteXY(b.belief.mean)){const [x,y]=b.belief.mean;layer("target-marker",[[x-.09,y],[x+.09,y],[x,y],[x,y-.09],[x,y+.09]],b.status==="OBSERVED"?[.88,.9,.91]:[.83,.70,.49]);}
+  const marker=estimated&&b.status==="PREDICTED"&&b.search_policy==="map_conditioned"?b.search_region?.peak_xy:b.belief.mean;
+  if(finiteXY(marker)){const [x,y]=marker;layer("target-marker",[[x-.09,y],[x+.09,y],[x,y],[x,y-.09],[x,y+.09]],b.status==="OBSERVED"?[.88,.9,.91]:[.83,.70,.49]);}
   if(b.status==="PREDICTED"){
     const v=b.belief,m=v.mean,r=v.ellipse95_m,a=v.angle_rad;
-    if(!result.region&&finiteXY(m)&&finiteXY(r)&&r[0]>=0&&r[1]>=0&&Number.isFinite(a)){
+    if(estimated&&b.search_policy==="map_conditioned"&&!result.region)result.detail="No map-supported target region · "+result.detail;
+    if(!result.region&&b.search_policy!=="map_conditioned"&&finiteXY(m)&&finiteXY(r)&&r[0]>=0&&r[1]>=0&&Number.isFinite(a)){
       const pts=Array.from({length:65},(_,i)=>{const t=i*Math.PI/32,x=r[0]*Math.cos(t),y=r[1]*Math.sin(t);return [m[0]+x*Math.cos(a)-y*Math.sin(a),m[1]+x*Math.sin(a)+y*Math.cos(a)];});
       layer("uncertainty",pts,[.83,.70,.49]);
     }

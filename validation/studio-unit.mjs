@@ -77,3 +77,7 @@ assert.ok(searchView.layers.some(l=>l.id==="search-region"));
 assert.ok(!searchView.layers.some(l=>l.id==="uncertainty"));
 assert.match(searchView.detail,/35 pp visibility/);
 console.log("PASS: conditional search region and advisory action details");
+
+const unsupported=recoveryView({...newDemo,belief:{...newDemo.belief,search_policy:"map_conditioned",search_region:null,candidates:[]}},demoCloud,true);
+assert.ok(!unsupported.layers.some(l=>l.id==="uncertainty"));
+assert.match(unsupported.detail,/No map-supported target region/);
