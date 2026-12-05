@@ -1,4 +1,4 @@
-import {cameraGizmo,inMap,handlePoint,headingAt,validPlanningGrid,gridCellAt} from "./pose.js";
+import {cameraGizmo,inMap,handlePoint,headingAt,validPlanningGrid,gridCellAt,validOccupancySurface} from "./pose.js";
 import {SelfEnroll,ExperimentRecorder,worldReadiness} from "./session.js";
 import {recoveryView,renderRecovery} from "./recovery.js";
 import {Api,Store,Registry,gates,stageLabel,checkedScene,evidenceMode} from "./core.js";
@@ -13,7 +13,7 @@ const selfEnroll=new SelfEnroll(),recorder=new ExperimentRecorder(el);let gridAt
 let placement={confirmed:false,draft:null,editing:false},latest=null,autoWorld=false,lastCue="",lastSpatial="",lastRef=null,lastEstimate=null,review=false,dragPose=null;
 function cue(message,speak=true){el("operator-cue").textContent=message;el("operator-cue").hidden=!message;if(message&&message!==lastCue&&speak&&el("voice").checked&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(message));}lastCue=message;}
 function drawPlacement(){const p=placement.draft;if(p&&store.cloud){scene.setLayer("camera-placement",cameraGizmo(p));el("heading-value").textContent="Heading "+Math.round(p.yaw_deg)+"°";}else scene.removeLayer("camera-placement");const clear=!!p&&gridCellAt(store.cloud?.planning_grid,[p.x,p.y])===3;el("confirm-pose").disabled=!clear;el("placement-state").textContent=clear?"Clear starting cell":p?"Blocked/unknown cell · move camera base":"Click a clear cell";}
-function editPlacement(on){placement.editing=on;scene.edit(on);el("placement").hidden=!on;dragPose=null;if(on)scene.orient(true);}
+function editPlacement(on){placement.editing=on;scene.edit(on);el("placement").hidden=!on;dragPose=null;if(on)scene.orient(true);scene.configure({solid:!on&&el("solid").checked});if(!on&&el("solid").checked)scene.orient(false);}
 function adjustPose(){const p=placement.draft;if(!p)return;p.height=Number(el("pose-height").value);p.pitch_deg=Number(el("pose-pitch").value);p.hfov_deg=Number(el("pose-fov").value);el("height-value").textContent=p.height.toFixed(2)+" m";el("pitch-value").textContent=p.pitch_deg+"°";el("fov-value").textContent=p.hfov_deg+"°";drawPlacement();}
 const mapCanvas=el("world");
 el("place-camera").onclick=()=>{if(!validPlanningGrid(store.cloud?.planning_grid,store.cloud?.map_id)||store.state.busy||store.pending)return;placement.confirmed=false;autoWorld=false;editPlacement(true);drawPlacement();render();};
@@ -67,7 +67,7 @@ const drop=el("drop-zone");drop.ondragover=e=>{e.preventDefault();if(allow().imp
 el("load").onclick=()=>{if(allow().load&&el("saved").value)act({task:"load",run:el("saved").value});};el("saved").onchange=render;
 function toggle(b,s,force){const on=force??el(s).hidden;el(s).hidden=!on;el(b).setAttribute("aria-expanded",String(on));}
 el("settings-toggle").onclick=()=>toggle("settings-toggle","settings");el("settings-close").onclick=()=>toggle("settings-toggle","settings",false);el("layers-toggle").onclick=()=>toggle("layers-toggle","layers");document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!el("settings").hidden){toggle("settings-toggle","settings",false);el("settings-toggle").focus();}});
-el("fit").onclick=()=>scene.fit();el("top").onclick=()=>scene.orient(true);el("orbit").onclick=()=>scene.orient(false);for(const id of ["solid","points","cameras","density","size"])el(id).oninput=()=>{scene.configure({solid:el("solid").checked,points:el("points").checked,cameras:el("cameras").checked,density:Number(el("density").value),size:Number(el("size").value)});render();};
+el("fit").onclick=()=>scene.fit();el("top").onclick=()=>scene.orient(true);el("orbit").onclick=()=>scene.orient(false);for(const id of ["solid","occupancy-variant","points","cameras","density","size"])el(id).oninput=()=>{scene.configure({solid:!placement.editing&&el("solid").checked,occupancy:el("occupancy-variant").value,points:el("points").checked,cameras:el("cameras").checked,density:Number(el("density").value),size:Number(el("size").value)});render();};
 const splitter=el("splitter"),workspace=el("workspace");let split=.34,drag=false;function setSplit(x){split=Math.max(.28,Math.min(.72,x));workspace.style.setProperty("--split","minmax(0,"+split*100+"fr) 8px minmax(0,"+(1-split)*45+"fr) minmax(0,"+(1-split)*55+"fr)");splitter.setAttribute("aria-valuenow",String(Math.round(split*100)));}setSplit(.34);splitter.onpointerdown=e=>{drag=true;splitter.setPointerCapture(e.pointerId);};splitter.onpointermove=e=>{if(drag){const r=workspace.getBoundingClientRect();setSplit((e.clientX-r.left)/r.width);}};for(const ev of ["pointerup","pointercancel","lostpointercapture"])splitter.addEventListener(ev,()=>drag=false);splitter.onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();setSplit(split+(e.key==="ArrowLeft"?-.03:.03));}};
 function renderEvidence(s){
   const next=evidenceMode(s,store.online);
@@ -87,11 +87,11 @@ function render(){
   const saved=s.saved||[],key=JSON.stringify(saved);
   if(savedKey!==key){const prev=el("saved").value;savedKey=key;el("saved").replaceChildren(new Option("Saved scenes",""),...saved.filter(v=>v.run&&v.completed?.some(stage=>["import_scene","reconstruct"].includes(stage))).map(v=>new Option(v.run.slice(0,8)+(v.completed.includes("import_scene")?" · imported":""),v.run)));if(saved.some(v=>v.run===prev))el("saved").value=prev;}
   el("load").disabled=!a.load||!el("saved").value;el("saved").disabled=!a.load;el("choose").disabled=!a.import;
-  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);sourceScene.setCloud(c?{...c,display_geometry:null,planning_grid:null}:null);placement={confirmed:false,draft:null,editing:false};editPlacement(false);lastEstimate=null;review=false;autoWorld=false;el("solid").checked=false;el("solid").disabled=!c?.display_geometry?.cells?.length;el("points").checked=!!c&&!c.demo;scene.configure({solid:false,points:el("points").checked,cameras:el("cameras").checked});if(c?.demo)scene.orient(true);}
-  const mapReady=validPlanningGrid(c?.planning_grid,c?.map_id);el("map-legend").hidden=!mapReady;
+  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);sourceScene.setCloud(c?{...c,display_geometry:null,planning_grid:null,occupancy_surface:null}:null);placement={confirmed:false,draft:null,editing:false};editPlacement(false);lastEstimate=null;review=false;autoWorld=false;const surface=validOccupancySurface(c?.occupancy_surface,c?.planning_grid);el("solid").checked=surface;el("solid").disabled=!surface;el("occupancy-variant").value="cutaway";el("points").checked=!!c&&!c.demo;scene.configure({solid:surface,occupancy:"cutaway",points:el("points").checked,cameras:el("cameras").checked});if(c?.demo)scene.orient(!surface);}
+  const mapReady=validPlanningGrid(c?.planning_grid,c?.map_id),surfaceReady=validOccupancySurface(c?.occupancy_surface,c?.planning_grid);el("map-legend").hidden=!mapReady;
   el("source-world-empty").hidden=!(!c?.points?.length);el("source-cloud-state").textContent=c?"Imported":"No scene";el("source-cloud-caption").textContent=c?c.points.length.toLocaleString()+" source preview points":"Source geometry";
-  el("prepare-map").hidden=!c?.demo||mapReady;el("prepare-map").disabled=store.pending||s.busy||["starting","running","stopping"].includes(s.pipeline_status)||!s.runtime?.atlas?.configured;
-  if(c?.demo&&!mapReady&&gridAttempt!==s.run&&store.online&&!el("prepare-map").disabled){gridAttempt=s.run;queueMicrotask(()=>{if(store.state.run===gridAttempt&&!store.pending&&!store.state.busy)act({task:"demo_grid",scene_run:gridAttempt});});}
+  el("prepare-map").hidden=!c?.demo||(mapReady&&surfaceReady);el("prepare-map").disabled=store.pending||s.busy||["starting","running","stopping"].includes(s.pipeline_status)||!s.runtime?.atlas?.configured;
+  if(c?.demo&&(!mapReady||!surfaceReady)&&gridAttempt!==s.run&&store.online&&!el("prepare-map").disabled){gridAttempt=s.run;queueMicrotask(()=>{if(store.state.run===gridAttempt&&!store.pending&&!store.state.busy)act({task:"demo_grid",scene_run:gridAttempt});});}
   el("place-camera").disabled=!mapReady||!c?.demo||!c?.display_geometry?.map_bounds||store.pending||s.busy;
   const ready=!!c?.points?.length&&!graphicsError;
   el("world-empty").hidden=ready;el("world-tools").hidden=!ready;el("layers-toggle").disabled=!ready;
@@ -100,7 +100,8 @@ function render(){
   el("world-text").textContent=graphicsError?"See diagnostics.":store.pending||store.loading?"":c?"The scene preview contains no points.":"Drop a Peekabot scene package here.";
   el("metric").textContent=c?(c.demo===true?"Estimated scene":c.metric===true?"Metric validated":"Scale unvalidated")+(store.online?"":" · cached"):"No scene";
   el("metric").style.color=c&&c.metric!==true?"var(--warn)":"";
-  el("world-caption").textContent=mapReady?"Exact Atlas grid · "+c.planning_grid.resolution.toFixed(2)+" m cells · "+c.planning_grid.shape.join(" × "):c?.demo?"Preparing planning representation":c?"Legacy scene":"No planning map";
+  el("world-caption").textContent=mapReady?"Atlas "+(surfaceReady&&el("solid").checked&&!placement.editing?(el("occupancy-variant").value==="full"?"full occupancy + ":"3D cutaway + "):"")+"floor grid · "+c.planning_grid.resolution.toFixed(2)+" m cells":c?.demo?"Preparing planning representation":c?"Legacy scene":"No planning map";
+  const surfaceError=surfaceReady&&c.occupancy_surface[el("occupancy-variant").value]?.error;el("world-note").textContent=surfaceError||(!surfaceReady&&mapReady?"3D occupancy export pending":placement.editing?"Floor view for camera placement":surfaceReady&&el("solid").checked&&el("occupancy-variant").value==="cutaway"?"Cutaway: voxel centers 0.12–1.50 m":"");
   // A verified pose must come from the server. An assumed demo pose must not
   // be labeled as measured. No invented target or recovery states.
   const spatial=recoveryView(s,c,store.online);

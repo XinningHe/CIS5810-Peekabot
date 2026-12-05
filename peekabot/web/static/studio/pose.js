@@ -67,3 +67,23 @@ export function voxelOutline(hit){
  for(const x of [lo[0],hi[0]])for(const y of [lo[1],hi[1]])line([x,y,lo[2]],[x,y,hi[2]]);
  return {positions:new Float32Array(p),colors:new Float32Array(colors)};
 }
+
+export function validOccupancySurface(g,grid){
+ return !!(g?.schema==="atlas-occupied-surface/1"&&grid&&g.map_id===grid.map_id&&g.grid_id===grid.grid_id&&g.resolution===grid.resolution&&Array.isArray(g.origin)&&g.origin.length===3&&g.origin.every((v,i)=>v===grid.origin[i])&&Array.isArray(g.shape)&&g.shape.length===3&&g.shape.every(n=>Number.isSafeInteger(n)&&n>0)&&g.shape[0]===grid.shape[0]&&g.shape[1]===grid.shape[1]&&g.cutaway&&g.full);
+}
+export function occupiedSurfaceMesh(g,grid,variant="cutaway"){
+ const p=[],c=[],empty=()=>({positions:new Float32Array(),colors:new Float32Array()});
+ if(!validOccupancySurface(g,grid))return empty();
+ const rects=g[variant]?.rects;
+ if(!Array.isArray(rects)||rects.length>100000)return empty();
+ for(const face of rects){
+  if(!Array.isArray(face)||face.length!==6||!face.every(Number.isSafeInteger))return empty();
+  const [axis,sign,plane,u,v0,v1]=face;
+  if(axis<0||axis>2||![-1,1].includes(sign))return empty();
+  const [a,b]=[0,1,2].filter(i=>i!==axis);
+  if(plane<0||plane>g.shape[axis]||u<0||u>=g.shape[a]||v0<0||v1<=v0||v1>g.shape[b])return empty();
+  const shade=axis===2?(sign===1?.66:.34):axis===0?.47:.54;
+  for(const [du,v] of [[0,v0],[1,v0],[1,v1],[0,v0],[1,v1],[0,v1]]){const xyz=[0,0,0];xyz[axis]=plane;xyz[a]=u+du;xyz[b]=v;p.push(...xyz.map((n,i)=>g.origin[i]+g.resolution*n));c.push(shade*.93,shade*.97,shade);}
+ }
+ return {positions:new Float32Array(p),colors:new Float32Array(c)};
+}

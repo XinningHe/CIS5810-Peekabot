@@ -60,3 +60,12 @@ assert.equal(worldReadiness({...ready,feetProxy:false}).ready,false);
 assert.equal(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{reason:"footpoint_proxy_not_enabled_or_clipped"}}}).message,"Stand back · full body and feet must be visible");
 assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{status:"OBSERVED"}}}).message,/Spatial tracking ready/);
 console.log("PASS: world prerequisites and visible readiness");
+
+const {validOccupancySurface,occupiedSurfaceMesh}=await load("pose.js");
+const surface={schema:"atlas-occupied-surface/1",map_id:"m",grid_id:grid.grid_id,origin:[0,0,0],resolution:.2,shape:[2,2,3],cutaway:{rects:[[2,1,2,0,0,2]]},full:{rects:[[2,1,2,0,0,2]]}};
+assert.equal(validOccupancySurface(surface,grid),true);
+const face=occupiedSurfaceMesh(surface,grid);
+assert.equal(face.positions.length,18);
+assert.ok(Array.from(face.positions).filter((_,i)=>i%3===2).every(v=>Math.abs(v-.4)<1e-6));
+assert.equal(occupiedSurfaceMesh({...surface,grid_id:"wrong"},grid).positions.length,0);
+console.log("PASS: original voxel surface coordinates and grid identity");

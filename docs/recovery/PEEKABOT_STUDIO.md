@@ -84,3 +84,5 @@ Record screen + data requires browser screen-sharing permission; the browser
 exports screen video and UI snapshots on Stop recording. Full inference and
 spatial belief JSONL are separate backend downloads; the UI sample stream is
 not full-rate. Recording is bounded and browser-local until downloaded.
+
+Spatial tracking auto-starts after a fixed pose and enrollment in either order. Confirming a fixed pose while the webcam runs also declares it stationary. The visible full-body ground proxy toggle is enabled for the estimated demo; show complete feet and wait for the explicit readiness cue. A near-face portrait alone cannot initialize ground belief. The map renders exposed faces of the exact occupied voxels above the floor grid; default cutaway selects whole original voxels by center height 0.12–1.50 m, and Layers offers full height. Existing saved scene previews are upgraded by the planning-map worker without reconstructing the scene. The planning/visibility inputs are unchanged.

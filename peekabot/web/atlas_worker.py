@@ -336,6 +336,11 @@ def demo_grid(folder):
     if voxels.map_id != cloud.get("map_id") or cloud.get("demo") is not True:
         raise ValueError("Imported demo grid identity mismatch")
     cloud["planning_grid"] = planning_grid(voxels)
+    if __package__:
+        from .occupancy_display import occupancy_display
+    else:
+        from occupancy_display import occupancy_display
+    cloud["occupancy_surface"] = occupancy_display(voxels, cloud["planning_grid"]["grid_id"])
     write_json(folder/"cloud.json",cloud)
 
 
