@@ -4,15 +4,15 @@
 export function recoveryView(s,cloud,online){
   if(!online)return {pose:"—",target:null,recovery:"—",layers:[]};
   const b=s.belief;
-  const pose=!!(s.pose_current&&s.pose?.map_id&&cloud?.metric===true&&s.pose.map_id===cloud.map_id);
-  const result={pose:pose?"Validated":"Unlocalized",target:null,recovery:cloud&&!pose?"Needs pose":"—",layers:[]};
-  if(!pose||s.pipeline_status!=="running"||!s.busy||s.stage!=="track"||b?.schema!=="atlas-belief/1"||b.mode!=="live"||b.map_id!==cloud.map_id)return result;
+  const estimated=cloud?.demo===true&&cloud?.metric===false&&s.pose?.pose_kind==="operator_assumed_stationary";
+  const pose=!!(s.pose_current&&s.pose?.map_id&&(cloud?.metric===true||estimated)&&s.pose.map_id===cloud.map_id);
+  const result={pose:pose?(estimated?"Assumed":"Validated"):"Unlocalized",target:null,recovery:cloud&&!pose?"Needs pose":"—",layers:[]};
+  if(!pose||s.pipeline_status!=="running"||!s.busy||s.stage!=="track"||b?.schema!=="atlas-belief/1"||b.mode!=="live"||b.map_id!==cloud.map_id||(estimated&&(!b.estimated_demo||b.camera_pose_kind!=="operator_assumed_stationary")))return result;
   if(!["OBSERVED","PREDICTED"].includes(b.status)||!b.belief){result.target="Unknown";result.recovery="No current belief";return result;}
   result.target=b.status==="OBSERVED"?"Observed":b.prediction_phase==="search_only"?"Uncertain search":"Predicted";
   result.recovery=b.status==="OBSERVED"?"Tracking":b.simulated_robot?.state==="moving"?"Simulating":b.candidates?.length?"Candidate available":"Searching";
   const finiteXY=v=>Array.isArray(v)&&v.length>=2&&Number.isFinite(v[0])&&Number.isFinite(v[1]);
-  // Line coordinates are on the surveyed ground plane, slightly raised solely
-  // for visibility. No overlay is drawn on an estimated imported scene.
+  // Lines are on the scene ground plane; demo overlays are estimates, not validated measurements.
   const layer=(id,pts,col)=>{
     const p=[],c=[];
     if(!Array.isArray(pts)||pts.length>512||!pts.every(finiteXY))return;
@@ -20,6 +20,7 @@ export function recoveryView(s,cloud,online){
     if(p.length)result.layers.push({id,positions:new Float32Array(p),colors:new Float32Array(c)});
   };
   layer("observed-trail",(b.observed_filter_trail||[]).map(p=>p.xy),[.88,.9,.91]);
+  if(finiteXY(b.belief.mean)){const [x,y]=b.belief.mean;layer("target-marker",[[x-.09,y],[x+.09,y],[x,y],[x,y-.09],[x,y+.09]],b.status==="OBSERVED"?[.88,.9,.91]:[.83,.70,.49]);}
   if(b.status==="PREDICTED"){
     const v=b.belief,m=v.mean,r=v.ellipse95_m,a=v.angle_rad;
     if(finiteXY(m)&&finiteXY(r)&&r[0]>=0&&r[1]>=0&&Number.isFinite(a)){
@@ -33,6 +34,6 @@ export function recoveryView(s,cloud,online){
   return result;
 }
 export function renderRecovery(scene,view){
-  const ids=["observed-trail","uncertainty","forecast","simulated-path","candidate-path"];
+  const ids=["observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path"];
   for(const id of ids){const l=view.layers.find(x=>x.id===id);if(l)scene.setLayer(id,l);else scene.removeLayer(id);}
 }

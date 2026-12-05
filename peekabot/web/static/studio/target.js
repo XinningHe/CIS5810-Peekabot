@@ -15,3 +15,16 @@ export function imageTarget(s){
   if(p.frame_stale||!p.frame_token)return "Awaiting evidence";
   return p.identity?.status==="MATCH"?"Identity matched":p.identity?.status==="MISMATCH"?"Not matched":"Searching";
 }
+
+export function imagePoint(rect,w,h,x,y){
+ if(!rect.width||!rect.height||!w||!h)return null;
+ const k=Math.min(rect.width/w,rect.height/h),u=(x-rect.left-(rect.width-w*k)/2)/k,v=(y-rect.top-(rect.height-h*k)/2)/k;
+ return u>=0&&u<=w&&v>=0&&v<=h?[u,v]:null;
+}
+export function soleCandidate(s){
+ const p=s?.pipeline;if(p?.status!=="running"||p.frame_stale||!p.frame_token||!p.run_id||s.epoch==null)return null;
+ const ts=(p.tracks||[]).filter(t=>t.observed===true);
+ if(ts.length!==1)return null;const t=ts[0],b=t.bbox_xyxy;
+ if(!Array.isArray(b)||b.length!==4||!b.every(Number.isFinite)||b[2]<=b[0]||b[3]<=b[1]||t.track_id==null)return null;
+ return {run_id:p.run_id,epoch:s.epoch,frame_token:p.frame_token,track_id:t.track_id};
+}
