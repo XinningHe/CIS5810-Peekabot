@@ -53,7 +53,7 @@ function onPipeline(s){
 }
 el("cancel-selection").onclick=()=>{selfEnroll.cancel();evidence.setMode("live");cue("");};
 el("self-enroll").onclick=()=>{if(selfEnroll.until){selfEnroll.cancel();cue("Enrollment cancelled");return;}evidence.setMode("live");selfEnroll.arm(performance.now());cue("Self enrollment armed. Stand alone facing the camera.");recorder.event("self_enroll_armed",{});};
-el("stationary").onclick=()=>{const p=latest?.pipeline;if(!p?.run_id)return;const stationary=!p.stationary;store.run(async()=>{const current=await api.state();if(current.pipeline?.run_id!==p.run_id)throw Error("Camera changed");await api.pipeline("stationary",{run_id:p.run_id,epoch:current.epoch,stationary});return api.status();}).then(ok=>{if(ok){if(!stationary){placement.confirmed=false;autoWorld=false;placement.draft=null;drawPlacement();}else autoWorld=placement.confirmed;cue(stationary?"Camera stationary declared":"Camera moving. Reposition and set a new pose.");recorder.event("stationarity",{stationary});render();}});};
+el("stationary").onclick=()=>{const p=latest?.pipeline;if(!p?.run_id)return;const stationary=!p.stationary;store.run(async()=>{const current=await api.state();if(current.pipeline?.run_id!==p.run_id)throw Error("Camera changed");await api.pipeline("stationary",{run_id:p.run_id,epoch:current.epoch,stationary});return api.status();}).then(ok=>{if(ok){if(!stationary){placement.confirmed=false;autoWorld=false;placement.draft=null;walkingStart=null;chooseWalking=false;drawPlacement();}else autoWorld=placement.confirmed;cue(stationary?"Camera stationary declared":"Camera moving. Reposition and set a new pose.");recorder.event("stationarity",{stationary});render();}});};
 el("start-world").onclick=()=>startWorld();el("feet-proxy").onchange=()=>{autoWorld=placement.confirmed;el("start-world").disabled=!eligibleWorld();showReadiness();};
 el("target-height").oninput=()=>{autoWorld=placement.confirmed;showReadiness();};
 el("pin-proposal").onchange=()=>{if(!el("pin-proposal").checked)releasePin("disabled");else pinAllowed=true;render();};el("clear-pin").onclick=()=>{releasePin("operator");render();};el("live-overlay").onchange=render;
@@ -124,6 +124,7 @@ function render(){
   el("pin-status").hidden=!pinned;el("clear-pin").disabled=!pinned;el("review").disabled=!!pinned||!lastEstimate;
   el("recovery-detail").textContent=(review&&lastEstimate&&!pinned?"Historical · ":"")+(shown.detail||"");
   if(pinned)el("recovery").textContent="Proposal pinned · snapshot";
+  if(!pinned&&s.belief?.status==="OBSERVED"&&s.belief.ground_measurement?.method)el("recovery-detail").textContent="Observed via "+s.belief.ground_measurement.method.replaceAll("_"," ");
   const blocker=shown.layers.find(l=>l.id==="occluding-voxel");if(blocker&&c)sourceScene.setLayer("occluding-voxel",blocker);else sourceScene.removeLayer("occluding-voxel");
   el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!(pinned?.candidate||lastEstimate?.candidate)||s.busy||latest?.pipeline?.stationary!==false;
   if(mapReady){let a=el("map-link");if(!a){a=document.createElement("a");a.id="map-link";a.textContent="Source preview + planning grid JSON";a.download="peekabot-map.json";el("episode-container").append(a);}a.href="/api/v1/atlas/asset/cloud";a.hidden=false;}else if(el("map-link"))el("map-link").hidden=true;
