@@ -22,6 +22,7 @@ function num(id){
   return n;
 }
 function payload(task){
+  if(task==="load"){if(!el("saved").value)throw Error("Select a saved scene");return {task,run:el("saved").value};}
   if(task==="calibrate")return {task,camera:num("camera"),columns:num("columns"),rows:num("rows"),square_m:num("square")};
   if(task==="scan")return {task,keyframes:num("keyframes"),static_room:el("static").checked};
   if(task==="reconstruct")return {task,device:el("device").value};
@@ -108,7 +109,11 @@ function drawMap(){
 }
 function render(){
   const completed=state.completed||[], busy=!!state.busy, live=["starting","running","stopping"].includes(state.pipeline_status), tracking=busy&&state.stage==="track";
-  const allowed={new:!busy&&!live,stop:busy,calibrate:!!state.run&&!busy&&!live&&!completed.includes("calibrate"),scan:!busy&&!live&&completed.includes("calibrate")&&!completed.includes("scan"),reconstruct:!busy&&!live&&completed.includes("scan")&&!completed.includes("reconstruct"),align:!busy&&!live&&completed.includes("reconstruct")&&!completed.includes("align"),localize:!busy&&completed.includes("align")&&state.pipeline_status==="running",track:!busy&&state.pose_current,plan:tracking&&state.pose_current,unplan:tracking&&state.pose_current};
+  const allowed={new:!busy&&!live,load:!busy&&!live,stop:busy,calibrate:!!state.run&&!busy&&!live&&!completed.includes("calibrate"),scan:!busy&&!live&&completed.includes("calibrate")&&!completed.includes("scan"),reconstruct:!busy&&!live&&completed.includes("scan")&&!completed.includes("reconstruct"),align:!busy&&!live&&completed.includes("reconstruct")&&!completed.includes("align"),localize:!busy&&completed.includes("align")&&state.pipeline_status==="running",track:!busy&&state.pose_current,plan:tracking&&state.pose_current,unplan:tracking&&state.pose_current};
+  const selected=el("saved").value;
+  const options=[new Option("Saved scene…",""),...(state.saved||[]).map(s=>new Option(s.run.slice(0,8)+" · "+(s.completed.join(", ")||"empty"),s.run))];
+  el("saved").replaceChildren(...options);
+  el("saved").value=selected;
   for(const b of document.querySelectorAll("[data-action]"))b.disabled=!allowed[b.dataset.action];
   el("feet").disabled=!(tracking&&state.pose_current);el("feet").checked=!!state.feet_proxy;
   el("steps").replaceChildren(...stages.map(([key,name])=>{const n=document.createElement("span");n.className="step"+(completed.includes(key)?" done":"")+(state.stage===key?" active":"");n.textContent=name;return n;}));
