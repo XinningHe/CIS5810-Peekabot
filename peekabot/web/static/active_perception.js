@@ -90,6 +90,33 @@ async function act(task){
   }catch(e){localError=String(e.message||e);el("error").textContent=localError;}
   finally{pending=false;}
 }
+el("import-video").onclick=()=>{
+  if(pending)return;
+  if(!el("static").checked){localError="Confirm that the room is empty of moving people";el("error").textContent=localError;return;}
+  el("video-file").click();
+};
+el("video-file").onchange=async()=>{
+  const file=el("video-file").files?.[0];el("video-file").value="";
+  if(!file||pending)return;
+  pending=true;requestVersion++;localError="";
+  try{
+    if(!el("static").checked)throw Error("Confirm a static room");
+    const extension=file.name.split(".").pop().toLowerCase();
+    if(!["mov","mp4","m4v","avi"].includes(extension)||file.size===0||file.size>512*1024*1024)
+      throw Error("Choose a nonempty MOV or MP4 (maximum 512 MiB)");
+    const keyframes=num("keyframes");
+    if(!Number.isInteger(keyframes)||keyframes<3||keyframes>24)throw Error("Choose 3–24 keyframes");
+    if(!state.run){state=await sendAction({task:"new"});render();}
+    el("status").textContent="Importing local video…";
+    el("import-video").disabled=true;
+    const query=new URLSearchParams({run:state.run,extension,keyframes:String(keyframes),static_room:"true"});
+    const response=await fetch("/api/v1/atlas/import-video?"+query,{method:"POST",body:file});
+    const result=await response.json();
+    if(!response.ok)throw Error(typeof result.detail==="string"?result.detail:"Video import rejected");
+    state=result;render();
+  }catch(e){localError=String(e.message||e);el("error").textContent=localError;}
+  finally{pending=false;render();}
+};
 for(const b of document.querySelectorAll("[data-action]"))b.onclick=()=>act(b.dataset.action);
 el("feet").onchange=()=>act("proxy");
 function canvas(id){
@@ -232,7 +259,8 @@ function render(){
   document.querySelector('[data-action="reconstruct"]').textContent=completed.includes("reconstruct")?"Reconstruct again":"Reconstruct scene";
   allowed.simulate=allowed.plan&&!!out?.candidates?.length&&!!robot&&robot.state!=="moving";
   allowed.refresh_preview=!busy&&!live&&completed.includes("reconstruct")&&runtime.atlas?.configured;
-  const cameraLocked=busy||completed.includes("calibrate")||completed.includes("scan");
+  el("import-video").disabled=pending||busy||live||!runtime.atlas?.configured||completed.includes("scan");
+  const cameraLocked=busy||completed.includes("calibrate")||(completed.includes("scan")&&state.scan_source!=="video");
   if(shownRun!==state.run||cameraLocked){shownRun=state.run;el("camera").value=state.camera??0;}
   el("camera").disabled=cameraLocked||live;syncCamera();
   const saved=state.saved||[], nextSavedKey=JSON.stringify(saved);
@@ -251,6 +279,9 @@ function render(){
     models?`Live models ready · YOLO ${models.detector_device} · OSNet ${models.identity_device}`:`Live pipeline ${state.pipeline_status}`].filter(Boolean).join(" · ");
   el("error").textContent=localError||state.error||runtime.live?.error||"";el("log").textContent=state.log||"No job output yet.";
   el("scan-count").textContent=" Accepted keyframes: "+(state.scan_count||0)+(state.stage==="scan"&&busy?" / "+el("keyframes").value:"");
+  const report=state.scan_selection;
+  el("video-report").hidden=!report;
+  el("video-report").textContent=report?"Video coverage "+(100*report.coverage_fraction).toFixed(0)+"% · "+report.candidate_count+" sharp candidates. "+(report.warnings||[]).join(" "):"";
   el("pose").textContent=state.pose_current?JSON.stringify(state.pose?.localization||{},null,2):"Physical pose unavailable / invalidated.";
   const capture=busy&&["calibrate","scan"].includes(state.stage);
   const pic=capture?(state.stage==="calibrate"&&state.preview?"preview":state.stage==="scan"?
@@ -260,8 +291,10 @@ function render(){
   if(pic&&nextPreviewKey!==previewKey)el("preview").src="/api/v1/atlas/asset/"+pic+"?t="+Date.now();
   if(!pic&&previewKey)el("preview").removeAttribute("src");
   previewKey=nextPreviewKey;
-  el("camera-note").textContent=capture?(pic==="scan_live"?"Live scan preview · move slowly with overlapping views.":pic==="scan"?"Latest accepted keyframe (not continuous video).":state.stage==="calibrate"?"Calibration camera · move the measured board.":"Waiting for scan camera…"):
-    live?"Click a detected person to enroll. Declare motion before moving the webcam.":"Start camera for live tracking, or scan a static room.";
+  const videoCapture=capture&&state.stage==="scan"&&state.scan_source==="video";
+  el("camera-heading").textContent=videoCapture?"Phone video · extracting views":"Webcam";
+  el("camera-note").textContent=videoCapture?"Analyzing the entire recording. Preview is decoded video, not live webcam.":capture?(pic==="scan_live"?"Live scan preview · move slowly with overlapping views.":pic==="scan"?"Latest accepted keyframe (not continuous video).":state.stage==="calibrate"?"Calibration camera · move the measured board.":"Waiting for scan camera…"):
+    live?"Click a detected person to enroll. Declare motion before moving the webcam.":completed.includes("scan")&&!completed.includes("reconstruct")?"Scan ready. Click Reconstruct scene; no markers required.":"Import a phone video or scan a static room.";
   const key=state.run+":"+(state.cloud_revision??(completed.includes("reconstruct")+":"+completed.includes("align")));
   if(!state.cloud){
     if(cloud||requestedCloud)cloudRequest++;

@@ -175,3 +175,46 @@ def test_live_scan_preview_only_during_capture(tmp_path):
     assert workflow.asset("scan_live") == image
     workflow.thread = None
     assert workflow.status()["scan_live_revision"] is None
+
+
+def test_import_video_is_separate_from_webcam_calibration(tmp_path, monkeypatch):
+    workflow = AtlasWorkflow(Live(), tmp_path / "runs")
+    run = workflow.action({"task": "new"})["run"]
+    workflow.camera = 2
+    workflow.completed.add("calibrate")
+    workflow._json("calibration.json", {"camera_key": "webcam:2"})
+    monkeypatch.setattr(workflow, "_interpreter", lambda kind: "atlas-python")
+    calls = []
+    monkeypatch.setattr(workflow, "_launch", lambda stage, commands: calls.append((stage, commands)))
+    path = tmp_path / "phone.mov"
+    path.write_bytes(b"test")
+    with pytest.raises(ValueError, match="Scene changed"):
+        workflow.import_video("wrong", path, 12)
+    assert path.exists()
+    workflow.import_video(run, path, 12)
+    stage, commands = calls[-1]
+    cmd = commands[0]
+    assert stage == "scan" and "atlas.perception.video_scan" in cmd
+    assert "--calibration" not in cmd and "--camera" not in cmd
+    assert cmd[cmd.index("--camera-key")+1].startswith("video:")
+    assert workflow.camera == 2
+    assert workflow.scan_source == "video"
+    assert workflow.completed == {"calibrate"}
+    assert workflow._read("session.json")["scan_source"] == "video"
+    assert not path.exists()
+    assert len(list((workflow.folder/"imported-videos").glob("*.mov"))) == 1
+    workflow.completed.add("scan")
+    with pytest.raises(ValueError, match="already has a scan"):
+        workflow.validate_video_import(run)
+
+
+def test_video_import_route_rejects_invalid_requests(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with TestClient(create_app(run_clock=False)) as client:
+        run = client.post("/api/v1/atlas/action", json={"task":"new"}).json()["run"]
+        endpoint = "/api/v1/atlas/import-video"
+        params = dict(run=run, extension="mov", keyframes=12, static_room=True)
+        assert client.post(endpoint, params=dict(params, extension="exe"), content=b"x").status_code == 415
+        assert client.post(endpoint, params=dict(params, static_room=False), content=b"x").status_code == 409
+        assert client.post(endpoint, params=params, content=b"", headers={"content-length":"536870913"}).status_code == 413
+        assert client.post(endpoint, params=dict(params,run="bad"), content=b"x").status_code == 409

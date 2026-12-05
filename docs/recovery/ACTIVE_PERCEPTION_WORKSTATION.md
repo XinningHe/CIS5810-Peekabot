@@ -180,3 +180,28 @@ before scanning. After capture, use Reconstruct scene. The right pane switches
 between the 3D cloud and metric top-down map. Camera calibration, surveyed
 alignment, recovery configuration and logs are in Advanced settings. The full
 legacy dashboard is still available there. No geometry or metric gates changed.
+
+
+## Phone video reconstruction (no calibration required)
+
+Record a static room in landscape at 1080p/30 FPS, fixed 1× lens, with sideways
+translation and overlap. Use a 30–60 second clip. Transfer the original MOV or
+MP4 to the Mac, stop the webcam, create a new scene, confirm the static-room
+checkbox, then click **Import video**. Select 12 keyframes initially (Advanced
+settings). When extraction finishes, click **Reconstruct scene**. No surveyed
+markers or checkerboard are required to inspect the 3D reconstruction.
+
+The file is streamed to the local server, capped at 512 MiB and retained under
+the ignored active scene directory. The offline selector decodes up to 120
+seconds, samples candidates throughout the recording, downsizes to 960 pixels
+on the long edge, rejects blurred/feature-poor candidates and near duplicates,
+and prefers overlapping candidates in temporal bins. Low overlap and limited
+clip coverage are warnings, not guarantees of geometry quality. Source
+timestamps are nominal frame-index/FPS, not synchronized physical timestamps.
+If MOV decoding fails, export landscape H.264 MP4. No automatic codec
+installation is required.
+
+Phone scan camera identity is unique and carries no webcam intrinsics. The
+existing calibrated webcam and surveyed metric workflow remain independent;
+markerless localization, floor estimation, uncertainty and trajectory
+integration are deliberately deferred until video reconstruction is validated.

@@ -28,6 +28,7 @@ class AtlasWorkflow:
         self.pose_run=None
         self.pose_generation=None
         self.camera=0
+        self.scan_source='webcam'
         self.completed=set()
         self.worker=str(Path(__file__).with_name("atlas_worker.py").resolve())
 
@@ -135,6 +136,7 @@ class AtlasWorkflow:
     def _persist(self):
         """Store completed geometry stages for later reload."""
         self._json("session.json",dict(schema="atlas-workflow/1",camera=self.camera,
+            scan_source=self.scan_source,
             completed=sorted(self.completed.intersection({"calibrate","scan","reconstruct","align"}))))
 
     def status(self):
@@ -151,6 +153,10 @@ class AtlasWorkflow:
             if belief and not 0 <= (time.perf_counter_ns()-belief["time_ns"])/1e9 <= 1.:
                 belief=None
             scan_count=len(list((self.folder/"scan").glob("keyframe_*.png"))) if self.folder else 0
+            scan_selection=None
+            if self.folder and self.scan_source=='video' and 'scan' in self.completed:
+                manifest=self._read('scan/scan.json') or {}
+                scan_selection=manifest.get('selection')
             scan_live_revision=None
             if self.folder and self.stage=="scan" and self.busy:
                 try:
@@ -167,9 +173,9 @@ class AtlasWorkflow:
             return dict(run=self.folder.name if self.folder else None,stage=self.stage,
                         status=self.result,busy=self.busy,error=self.error,log=logs,
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
-                        scan_live_revision=scan_live_revision,
+                        scan_live_revision=scan_live_revision,scan_source=self.scan_source,scan_selection=scan_selection,
                         pipeline_status=p.get("status","off"),pose_current=pose_current,
-                        camera_owner=self.stage if self.busy and self.stage in ("calibrate","scan")
+                        camera_owner=self.stage if self.busy and (self.stage=="calibrate" or (self.stage=="scan" and self.scan_source!="video"))
                         else "peekabot" if self.live.alive else None,
                         runtime=self._runtime(p),
                         saved=self.saved_scenes(),
@@ -261,6 +267,44 @@ class AtlasWorkflow:
         if thread and thread.is_alive():
             thread.join(timeout=7)
 
+    def validate_video_import(self, run):
+        """Check the upload's scene token and the same exclusion gates as scanning."""
+        with self.lock:
+            if not self.folder or run != self.folder.name:
+                raise ValueError("Scene changed; select or create a scene and retry")
+            if self.busy or self.live.alive:
+                raise ValueError("Stop live camera and other jobs before importing")
+            if "scan" in self.completed:
+                raise ValueError("Scene already has a scan; create a new scene")
+            self._interpreter("atlas")
+
+    def import_video(self, run, path, keyframes):
+        """Adopt only a server-staged file, never a path from a JSON action."""
+        with self.lock:
+            self.validate_video_import(run)
+            if type(keyframes) is not int or not 3 <= keyframes <= 24:
+                raise ValueError("Choose 3–24 keyframes")
+            path = Path(path)
+            if path.suffix.lower() not in (".mov", ".mp4", ".m4v", ".avi") or not path.is_file():
+                raise ValueError("Unsupported or missing video")
+            # Distinct provenance from the live webcam and its calibration.
+            ident = str(uuid4())
+            inputs = self.folder / "imported-videos"
+            inputs.mkdir(exist_ok=True)
+            saved = inputs / (ident + path.suffix.lower())
+            path.rename(saved)
+            if (self.folder/"scan").exists():
+                archive = self.folder/"partial-scans"
+                archive.mkdir(exist_ok=True)
+                (self.folder/"scan").rename(archive/str(uuid4()))
+            self.scan_source = "video"
+            self._persist()
+            self._launch("scan", [[self._interpreter("atlas"), "-m", "atlas.perception.video_scan",
+                "--video", str(saved), "--camera-key", "video:"+ident,
+                "--output", str(self.folder/"scan"), "--max-keyframes", str(keyframes),
+                "--static-room", "--dashboard-preview"]])
+            return self.status()
+
     def action(self,body):
         """Validate and apply one operator action against the current scene."""
         with self.lock:
@@ -314,6 +358,7 @@ class AtlasWorkflow:
                 self.folder=self.root/str(uuid4())
                 self.folder.mkdir(parents=True)
                 self.camera=0
+                self.scan_source="webcam"
                 self.completed.clear()
                 self.pose_run=self.pose_generation=None
                 self.stage,self.result,self.error="idle","idle",None
@@ -338,6 +383,7 @@ class AtlasWorkflow:
                     raise ValueError("Saved scene artifacts missing")
                 self.folder=folder
                 self.camera=int(meta["camera"])
+                self.scan_source=meta.get("scan_source","webcam")
                 self.completed=completed
                 self.pose_run=self.pose_generation=None
                 self.stage,self.result,self.error="idle","loaded",None
@@ -354,7 +400,7 @@ class AtlasWorkflow:
                 camera=int(body.get("camera",self.camera))
                 if not 0<=camera<=20:
                     raise ValueError("Camera index out of range")
-                if "scan" in self.completed and camera != self.camera:
+                if "scan" in self.completed and self.scan_source!="video" and camera != self.camera:
                     raise ValueError("Use the camera that captured this scan or create a new scene")
                 columns=int(body.get("columns",9)); rows=int(body.get("rows",6))
                 square=float(body["square_m"])
@@ -385,6 +431,8 @@ class AtlasWorkflow:
                     archive.mkdir(exist_ok=True)
                     (self.folder/"scan").rename(archive/str(uuid4()))
                 self.camera = camera
+                self.scan_source = "webcam"
+                self._persist()
                 self._launch(task, [command])
             elif task=="reconstruct":
                 if "scan" not in self.completed:

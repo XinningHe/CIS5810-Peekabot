@@ -30,16 +30,16 @@ pre{white-space:pre-wrap;overflow:auto;max-height:180px;font-size:12px;color:#b1
 <header>
 <div class="bar"><h1>Atlas × Peekabot</h1><span id="status" role="status">Connecting…</span></div>
 <div class="bar"><div class="line"><button data-action="new" class="secondary">New scene session</button><select id="saved" aria-label="Saved scenes"><option value="">Saved scene…</option></select><button data-action="load" class="secondary">Load scene</button></div>
-<div class="line"><button data-action="scan">Scan room</button><button data-action="reconstruct">Reconstruct scene</button><button class="danger" data-action="stop">Stop Atlas job</button></div></div>
+<div class="line"><button id="import-video">Import video</button><input id="video-file" type="file" accept=".mov,.mp4,.m4v,.avi,video/quicktime,video/mp4,video/x-msvideo" hidden><button data-action="scan" class="secondary">Scan room</button><button data-action="reconstruct">Reconstruct scene</button><button class="danger" data-action="stop">Stop Atlas job</button></div></div>
 <p id="error" role="alert"></p>
 </header>
 <main>
 <div class="views">
-<section class="panel"><div class="viewhead"><h2>Webcam</h2><small id="scan-count"></small></div>
+<section class="panel"><div class="viewhead"><h2 id="camera-heading">Webcam</h2><small id="scan-count"></small></div>
 <div class="viewport"><img id="preview" alt="Actual camera scan or calibration preview" hidden><div id="scan-wait" hidden><p style="padding:20px">Waiting for camera frame…</p></div><iframe id="camera-view" src="/?compact=1" title="Peekabot live identity tracking"></iframe></div>
-<p id="camera-note">Start the camera to see live detections; click a person to enroll.</p>
+<p id="camera-note">Import a phone video or start the webcam.</p><p id="video-report" hidden></p>
 <div class="line"><button data-action="localize" class="secondary">Localize camera</button><button data-action="track">Start Atlas tracking</button></div>
-<label class="check"><input id="static" type="checkbox">Room is static and empty of moving people (required for scan)</label>
+<label class="check"><input id="static" type="checkbox">Room is static and empty of moving people (required for scan or import)</label>
 <label class="check"><input id="feet" type="checkbox" disabled>Feet visible (allow footpoint measurements)</label>
 </section>
 <section class="panel"><div class="viewhead"><h2>Reconstructed scene</h2><div class="line"><button id="show-scene" class="secondary" aria-pressed="true">3D</button><button id="show-map" class="secondary" aria-pressed="false">Top-down</button><button id="reset-view" class="secondary">Reset view</button></div></div>
@@ -52,7 +52,7 @@ pre{white-space:pre-wrap;overflow:auto;max-height:180px;font-size:12px;color:#b1
 </div>
 <details class="advanced"><summary>Advanced settings · calibration · recovery · diagnostics</summary>
 <div class="advanced-grid">
-<div><h3>Capture settings</h3><div class="fields"><label>Camera index<input id="camera" type="number" min="0" max="20" value="0"></label><label>Keyframes<input id="keyframes" type="number" min="3" max="24" value="12"></label><label>Device<select id="device"><option>auto</option><option>mps</option><option>cpu</option><option>cuda</option></select></label></div><p>Walk slowly with sideways translation and overlapping views; pure rotation does not prove parallax.</p>
+<div><h3>Capture settings</h3><p>Phone video: landscape, fixed 1× lens, 1080p / 30 FPS recommended, 30–60 seconds. No markers required for preview. Calibration below is for metric experiments, not video reconstruction.</p><div class="fields"><label>Camera index<input id="camera" type="number" min="0" max="20" value="0"></label><label>Keyframes<input id="keyframes" type="number" min="3" max="24" value="12"></label><label>Device<select id="device"><option>auto</option><option>mps</option><option>cpu</option><option>cuda</option></select></label></div><p>Walk slowly with sideways translation and overlapping views; pure rotation does not prove parallax.</p>
 <h3>Camera calibration</h3><p>Use a measured checkerboard and diverse views. For surveyed alignment, place tags at different heights and depths.</p><button id="print" class="secondary">Print marker sheet (9 tags)</button>
 <div class="fields"><label>Inner columns<input id="columns" type="number" value="9"></label><label>Inner rows<input id="rows" type="number" value="6"></label><label>Square size (m)<input id="square" type="number" min=".005" max=".2" step=".001" placeholder="0.025"></label></div><button data-action="calibrate">Capture calibration</button>
 <h3>Metric validation</h3><p>Survey tag centres in a common frame with +Z up, floor Z=0. Fit tags 0–5 must span noncoplanar locations; 6–8 are held out.</p>

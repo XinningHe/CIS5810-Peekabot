@@ -4,11 +4,12 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import RLock
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -266,6 +267,44 @@ def create_app(
                 return atlas.action(body)
             except (ValueError, TypeError, KeyError, OSError) as exc:
                 raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/v1/atlas/import-video")
+    async def atlas_import_video(request: Request, run: str, extension: str,
+                                 keyframes: int = 12, static_room: bool = False):
+        """Stream a local browser file into the active scene; no arbitrary paths."""
+        limit = 512 * 1024 * 1024
+        if extension not in ("mov", "mp4", "m4v", "avi"):
+            raise HTTPException(415, "Choose MOV, MP4, M4V or AVI")
+        if not 3 <= keyframes <= 24 or not static_room:
+            raise HTTPException(409, "Choose 3–24 keyframes and confirm a static room")
+        length = request.headers.get("content-length")
+        if length is not None:
+            try:
+                length = int(length)
+            except ValueError:
+                raise HTTPException(400, "Invalid content length")
+            if length <= 0 or length > limit:
+                raise HTTPException(413, "Video must be nonempty and at most 512 MiB")
+        try:
+            with lock:
+                atlas.validate_video_import(run)
+                atlas.root.mkdir(parents=True, exist_ok=True)
+            # Do not hold the app lock while awaiting upload data.
+            with TemporaryDirectory(prefix=".upload-", dir=atlas.root) as temp:
+                path = Path(temp) / ("room." + extension)
+                total = 0
+                with path.open("xb") as stream:
+                    async for chunk in request.stream():
+                        total += len(chunk)
+                        if total > limit:
+                            raise HTTPException(413, "Video exceeds 512 MiB")
+                        stream.write(chunk)
+                if total == 0:
+                    raise HTTPException(400, "Empty video")
+                with lock:
+                    return atlas.import_video(run, path, keyframes)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/v1/atlas/asset/{name}")
     def atlas_asset(name: str):
