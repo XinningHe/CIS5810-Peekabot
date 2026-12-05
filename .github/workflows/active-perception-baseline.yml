@@ -1,0 +1,32 @@
+name: Active perception baseline (CPU)
+on:
+  push:
+    branches: ["feature/atlas-active-3d-perception"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install documented CPU test environment
+        run: |
+          python -m pip install wheel
+          python -m pip install 'numpy==1.26.4' 'torch==2.2.2' 'torchvision==0.17.2' 'opencv-python>=4.11,<4.12' -e '.[video,web,test,depth,identity,yolo]'
+          python -m pip install --no-deps --no-build-isolation 'git+https://github.com/KaiyangZhou/deep-person-reid.git@f8cd150fdf77e8d9e1ed143b7f308c2c609ded50'
+          python -m pip check
+          python -m pip freeze
+      - name: Existing Python suite (no private recordings or checkpoints)
+        run: python -m pytest -ra
+      - name: Existing JavaScript guards
+        run: |
+          node scripts/test_pipeline_ui.cjs
+          node scripts/test_depth_ui.cjs
