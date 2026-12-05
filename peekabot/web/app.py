@@ -102,7 +102,7 @@ class PipelineStartInput(EpochInput):
     )
     detector_config: str = "configs/detector_baseline.yaml"
     identity_config: str = "configs/identity_baseline.yaml"
-    device: Literal["cpu", "auto", "mps"] = "cpu"
+    device: Literal["cpu", "auto", "mps", "cuda"] = "auto"
     stationary: StrictBool = False
     motion_policy: Literal["baseline", "gap_tolerant"] = "gap_tolerant"
 
