@@ -154,7 +154,7 @@ class PipelineSession:
         self._stop = Event()
         self.engaged = False
         self.atlas_pose_generation = 0
-        self.atlas_feet_proxy = False
+        self.atlas_feet_proxy = None
         self.run_id = self.epoch = ""
         self._frames = OrderedDict()
         self._reference = None
@@ -191,7 +191,7 @@ class PipelineSession:
                 self._reference = None
                 self.spatial = SpatialSession()
                 self.atlas_pose_generation += 1
-                self.atlas_feet_proxy = False
+                self.atlas_feet_proxy = None
                 self._media_time = 0.0
                 self._last_published = None
                 self.log = next_log
@@ -399,7 +399,7 @@ class PipelineSession:
                     self.log.write("atlas_frame", **frame_evidence(
                         frame, accepted, self.identity.memory.target_uid,
                         stationary=self.motion.stationary,
-                        feet_proxy_enabled=self.spatial.feet_visible or self.atlas_feet_proxy,
+                        feet_proxy_enabled=(self.spatial.feet_visible if self.atlas_feet_proxy is None else self.atlas_feet_proxy),
                         motion_ns=motion_stamp, source_kind=self.config.source,
                     ))
                     prediction = self.motion.update(
@@ -576,6 +576,8 @@ class PipelineSession:
             self.motion.history.clear()
             self.spatial.history.clear()
             self.spatial.feet_visible = self.spatial.assume_behind = False
+            if self.atlas_feet_proxy is not None:
+                self.atlas_feet_proxy = False
             self.epoch = str(uuid4())
             token = str(uuid4())
             self._reference = (token, reference.tobytes())
@@ -613,6 +615,8 @@ class PipelineSession:
             )
             self.spatial.history.clear()
             self.spatial.feet_visible = self.spatial.assume_behind = False
+            if self.atlas_feet_proxy is not None:
+                self.atlas_feet_proxy = False
             self.epoch = str(uuid4())
             self._reference = None
             self._frames.clear()
