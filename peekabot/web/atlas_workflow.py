@@ -377,9 +377,18 @@ class AtlasWorkflow:
                             plan_time is None or not 0 <= (now_ns - plan_time) / 1e9 <= 0.65 or
                             not belief.get("candidates") or not robot):
                         raise ValueError("Wait for a fresh reachable recovery viewpoint")
+                    candidate = belief["candidates"][0]
+                    deadline = belief.get("search_deadline_ns")
+                    arrival = candidate.get("arrival_s")
+                    score = candidate.get("score")
+                    if (type(deadline) is not int or type(arrival) not in (int, float) or
+                            type(score) not in (int, float) or not math.isfinite(arrival) or
+                            not math.isfinite(score) or arrival < 0 or score <= 0 or
+                            now_ns + arrival * 1e9 > deadline):
+                        raise ValueError("Recovery candidate cannot arrive before search deadline")
                     self._json("plan.json", dict(live_run=self.pose_run, revision=str(uuid4()), robot_xy=robot["xy"],
                         robot_yaw=robot["yaw_rad"], execution=dict(id=str(uuid4()), started_ns=now_ns,
-                        candidate=belief["candidates"][0])))
+                        candidate=candidate)))
                 return self.status()
             if self.busy:
                 raise ValueError("A workflow job already owns resources")
