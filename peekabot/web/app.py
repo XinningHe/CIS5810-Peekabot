@@ -17,6 +17,7 @@ from peekabot.recovery import Point, Rect, Scene
 from peekabot.recovery.controller import RecoveryController
 
 from .pipeline import PipelineConfig, PipelineSession
+from .atlas_workflow import AtlasWorkflow
 
 
 class InputModel(BaseModel):
@@ -195,6 +196,7 @@ def create_app(
     epoch = str(uuid4())
     lock = RLock()
     live = pipeline or PipelineSession()
+    atlas = AtlasWorkflow(live)
 
     def snapshot() -> dict:
         """Caller holds lock; output current JSON state plus session epoch."""
@@ -232,6 +234,7 @@ def create_app(
                     await task
                 except asyncio.CancelledError:
                     pass
+            await asyncio.to_thread(atlas.close)
             await asyncio.to_thread(live.stop)
 
     app = FastAPI(
@@ -244,6 +247,42 @@ def create_app(
     def ui():
         """Output: real video/identity/recovery dashboard and separate map simulation."""
         return FileResponse(static / "index.html")
+
+    @app.get("/active-perception", include_in_schema=False)
+    def active_perception_ui():
+        return FileResponse(static / "active_perception.html")
+
+    @app.get("/api/v1/atlas/status")
+    def atlas_status():
+        return atlas.status()
+
+    @app.post("/api/v1/atlas/action")
+    def atlas_action(body: dict):
+        with lock:
+            try:
+                return atlas.action(body)
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/v1/atlas/asset/{name}")
+    def atlas_asset(name: str):
+        try:
+            return FileResponse(atlas.asset(name), headers={"Cache-Control":"no-store"})
+        except (ValueError, OSError) as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/v1/atlas/tag/{ident}.png")
+    def atlas_tag(ident: int):
+        if not 0 <= ident < 50:
+            raise HTTPException(404, "Marker ID must be 0–49")
+        import cv2
+        dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        tag = cv2.aruco.generateImageMarker(dictionary, ident, 400)
+        tag = cv2.copyMakeBorder(tag, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
+        ok, encoded = cv2.imencode(".png", tag)
+        if not ok:
+            raise HTTPException(500, "Marker encoding failed")
+        return Response(encoded.tobytes(), media_type="image/png")
 
     @app.get("/healthz")
     def health():
@@ -364,6 +403,8 @@ def create_app(
         """Start real models/camera asynchronously; subsequent polls show readiness/errors."""
         with lock:
             guard(body.epoch)
+            if atlas.blocks_pipeline:
+                raise HTTPException(409, "Atlas scan/calibration/reconstruction owns the workflow; wait or stop it")
             scene = replace(session.scene, camera=session.camera)
             if live.engaged:
                 old = live.snapshot()
