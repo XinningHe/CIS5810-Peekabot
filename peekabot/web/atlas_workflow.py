@@ -151,6 +151,12 @@ class AtlasWorkflow:
             if belief and not 0 <= (time.perf_counter_ns()-belief["time_ns"])/1e9 <= 1.:
                 belief=None
             scan_count=len(list((self.folder/"scan").glob("keyframe_*.png"))) if self.folder else 0
+            scan_live_revision=None
+            if self.folder and self.stage=="scan" and self.busy:
+                try:
+                    scan_live_revision=str((self.folder/"scan"/"live.jpg").stat().st_mtime_ns)
+                except FileNotFoundError:
+                    pass
             cloud_revision=None
             if self.folder:
                 try:
@@ -161,6 +167,7 @@ class AtlasWorkflow:
             return dict(run=self.folder.name if self.folder else None,stage=self.stage,
                         status=self.result,busy=self.busy,error=self.error,log=logs,
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
+                        scan_live_revision=scan_live_revision,
                         pipeline_status=p.get("status","off"),pose_current=pose_current,
                         camera_owner=self.stage if self.busy and self.stage in ("calibrate","scan")
                         else "peekabot" if self.live.alive else None,
@@ -176,6 +183,11 @@ class AtlasWorkflow:
         with self.lock:
             if not self.folder:
                 raise ValueError("Create a scene session first")
+            if name=="scan_live":
+                path=self.folder/"scan"/"live.jpg"
+                if self.stage!="scan" or not self.busy or not path.is_file():
+                    raise ValueError("Live scan preview unavailable")
+                return path
             if name=="scan":
                 files=sorted((self.folder/"scan").glob("keyframe_*.png"))
                 if not files:
@@ -365,7 +377,7 @@ class AtlasWorkflow:
                     raise ValueError("Choose 3–24 keyframes")
                 command = [self._interpreter("atlas"), "-m", "atlas.perception.capture",
                            "--camera", str(camera), "--camera-key", f"webcam:{camera}",
-                           "--output", str(self.folder/"scan"), "--max-keyframes", str(count), "--static-room"]
+                           "--output", str(self.folder/"scan"), "--max-keyframes", str(count), "--static-room", "--dashboard-preview"]
                 if calibrated:
                     command.extend(["--calibration", str(self.folder/"calibration.json")])
                 if (self.folder/"scan").exists():

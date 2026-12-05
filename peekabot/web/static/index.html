@@ -5,8 +5,14 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Peekabot Live Tracking &amp; Recovery</title>
     <link rel="stylesheet" href="/assets/style.css" />
+    <style>
+      body.compact{margin:0;padding:8px;max-width:none;background:#0b1420}
+      .compact>header,.compact main>.panel:not(.live-panel):not(.evidence-panel),.compact .live-panel>p:first-of-type,.compact .source-controls,.compact .model-settings,.compact .evidence-panel>small,.compact .evidence-panel>.evidence-card:not(:has(#camera-moving)),.compact .evidence-card:has(#camera-moving)>h3,.compact #prediction-summary,.compact #prediction-details,.compact #stationary-summary,.compact #target-binding,.compact #reference{display:none!important}
+      .compact .live-panel>.panelhead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.compact main{display:block}.compact .panel{padding:0;border:0;border-radius:0;background:transparent}.compact .buttons{gap:5px}.compact button{font-size:12px;padding:7px 9px}.compact .video-stage{margin:8px 0}.compact #video-empty{min-height:0;aspect-ratio:16/9;padding:12px}.compact #video-caption,.compact #pipeline-error{font-size:12px;margin:4px 0;overflow-wrap:anywhere}.compact #pipeline-error:empty{display:none}.compact .target-card{margin:4px 0;display:block}.compact #target-summary{font-size:13px;margin:6px 0}.compact .evidence-card{border:0;padding:0}
+    </style>
   </head>
   <body>
+    <script>if(new URLSearchParams(location.search).get("compact")==="1")document.body.classList.add("compact");</script>
     <header>
       <div>
         <small>PEEKABOT / TRACK · VERIFY · RECOVER</small>
@@ -187,5 +193,12 @@
     <script src="/assets/pipeline.js"></script>
     <script src="/assets/spatial.js"></script>
     <script src="/assets/depth.js"></script>
+    <script>
+      if(document.body.classList.contains("compact")&&parent!==window){
+        const main=document.querySelector("main");
+        const resize=()=>parent.postMessage({type:"peekabot-compact-height",height:Math.ceil(main.getBoundingClientRect().height+16)},location.origin);
+        new ResizeObserver(resize).observe(main);resize();
+      }
+    </script>
   </body>
 </html>

@@ -3,6 +3,27 @@ const el=id=>document.getElementById(id);
 let state={}, cloud=null, cloudKey="", requestedCloud="", pending=false, localError="", az=.7, elev=.6, zoom=1, drag=null;
 let requestVersion=0, savedKey="", shownRun=null, previewKey="";
 let cloudRequest=0, cloudRenderKey="", galleryCloud=null, selectedView=null;
+const cameraView=el("camera-view");
+function syncCamera(){
+  const field=cameraView.contentDocument?.getElementById("camera-index");
+  if(field&&!["starting","running","stopping"].includes(state.pipeline_status))field.value=el("camera").value;
+}
+cameraView.addEventListener("load",syncCamera);
+el("camera").addEventListener("change",syncCamera);
+window.addEventListener("message",event=>{
+  if(event.origin!==location.origin||event.source!==cameraView.contentWindow||event.data?.type!=="peekabot-compact-height")return;
+  const height=event.data.height;
+  if(Number.isFinite(height)&&height>=80&&height<=1600)cameraView.style.height=height+"px";
+});
+function switchView(scene){
+  el("cloud").hidden=!scene;el("map").hidden=scene;
+  el("show-scene").setAttribute("aria-pressed",String(scene));
+  el("show-map").setAttribute("aria-pressed",String(!scene));
+  cloudRenderKey="";drawCloud();drawMap();
+}
+el("show-scene").onclick=()=>switchView(true);
+el("show-map").onclick=()=>switchView(false);
+el("reset-view").onclick=()=>{az=.7;elev=.6;zoom=1;drawCloud();};
 const stages=[["calibrate","Intrinsics"],["scan","Scan room"],["reconstruct","Reconstruct"],["align","Metric validation"],["localize","Localize"],["track","Track"],["plan","Plan recovery"]];
 for (let i=0;i<9;i++){
   const tr=document.createElement("tr"), td=document.createElement("td");
@@ -110,6 +131,7 @@ function renderGallery(){
   }
 }
 function drawCloud(){
+  if(el("cloud").hidden)return;
   const rect=el("cloud").getBoundingClientRect();
   const renderKey=JSON.stringify([cloudKey,!!cloud,rect.width,rect.height,devicePixelRatio,az,elev,zoom,
     el("density").value,selectedView,state.pose?.T_WC,state.belief?.simulated_robot?.xy,
@@ -160,6 +182,7 @@ c.addEventListener("pointermove",e=>{if(!drag)return;az+=(e.clientX-drag[0])*.00
 c.addEventListener("pointerup",()=>drag=null);c.addEventListener("pointercancel",()=>drag=null);
 c.addEventListener("wheel",e=>{e.preventDefault();zoom=Math.max(.25,Math.min(6,zoom*Math.exp(-e.deltaY*.001)));drawCloud();},{passive:false});
 function drawMap(){
+  if(el("map").hidden)return;
   const [g,w,h]=canvas("map"),grid=cloud?.grid;
   if(!cloud?.metric||!grid){message(g,w,h,"Metric occupancy not validated");return;}
   const nx=grid.clear.length,ny=grid.clear[0].length,r=grid.resolution;
@@ -211,7 +234,7 @@ function render(){
   allowed.refresh_preview=!busy&&!live&&completed.includes("reconstruct")&&runtime.atlas?.configured;
   const cameraLocked=busy||completed.includes("calibrate")||completed.includes("scan");
   if(shownRun!==state.run||cameraLocked){shownRun=state.run;el("camera").value=state.camera??0;}
-  el("camera").disabled=cameraLocked;
+  el("camera").disabled=cameraLocked||live;syncCamera();
   const saved=state.saved||[], nextSavedKey=JSON.stringify(saved);
   if(nextSavedKey!==savedKey){
     const selected=el("saved").value;
@@ -229,11 +252,16 @@ function render(){
   el("error").textContent=localError||state.error||runtime.live?.error||"";el("log").textContent=state.log||"No job output yet.";
   el("scan-count").textContent=" Accepted keyframes: "+(state.scan_count||0)+(state.stage==="scan"&&busy?" / "+el("keyframes").value:"");
   el("pose").textContent=state.pose_current?JSON.stringify(state.pose?.localization||{},null,2):"Physical pose unavailable / invalidated.";
-  const pic=state.stage==="calibrate"&&state.preview?"preview":state.stage==="scan"&&state.scan_count?"scan":null;
-  el("preview").hidden=!pic;
-  const nextPreviewKey=pic?`${state.run}:${pic}:${pic==="scan"?state.scan_count:Date.now()}`:"";
+  const capture=busy&&["calibrate","scan"].includes(state.stage);
+  const pic=capture?(state.stage==="calibrate"&&state.preview?"preview":state.stage==="scan"?
+    (state.scan_live_revision?"scan_live":state.scan_count?"scan":null):null):null;
+  el("preview").hidden=!pic;el("scan-wait").hidden=!capture||!!pic;cameraView.hidden=capture;
+  const nextPreviewKey=pic?`${state.run}:${pic}:${pic==="scan_live"?state.scan_live_revision:pic==="scan"?state.scan_count:Date.now()}`:"";
   if(pic&&nextPreviewKey!==previewKey)el("preview").src="/api/v1/atlas/asset/"+pic+"?t="+Date.now();
+  if(!pic&&previewKey)el("preview").removeAttribute("src");
   previewKey=nextPreviewKey;
+  el("camera-note").textContent=capture?(pic==="scan_live"?"Live scan preview · move slowly with overlapping views.":pic==="scan"?"Latest accepted keyframe (not continuous video).":state.stage==="calibrate"?"Calibration camera · move the measured board.":"Waiting for scan camera…"):
+    live?"Click a detected person to enroll. Declare motion before moving the webcam.":"Start camera for live tracking, or scan a static room.";
   const key=state.run+":"+(state.cloud_revision??(completed.includes("reconstruct")+":"+completed.includes("align")));
   if(!state.cloud){
     if(cloud||requestedCloud)cloudRequest++;

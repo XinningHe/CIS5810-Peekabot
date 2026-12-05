@@ -157,3 +157,21 @@ def test_cloud_revision_changes_on_atomic_replacement(tmp_path):
     first = workflow.status()["cloud_revision"]
     workflow._json("cloud.json", {"points": [[1, 2, 3]]})
     assert workflow.status()["cloud_revision"] != first
+
+
+def test_live_scan_preview_only_during_capture(tmp_path):
+    workflow = AtlasWorkflow(Live(), tmp_path)
+    workflow.action({"task": "new"})
+    folder = workflow.folder / "scan"
+    folder.mkdir()
+    image = folder / "live.jpg"
+    image.write_bytes(b"preview")
+    assert workflow.status()["scan_live_revision"] is None
+    with pytest.raises(ValueError, match="unavailable"):
+        workflow.asset("scan_live")
+    workflow.stage = "scan"
+    workflow.thread = SimpleNamespace(is_alive=lambda: True)
+    assert workflow.status()["scan_live_revision"] is not None
+    assert workflow.asset("scan_live") == image
+    workflow.thread = None
+    assert workflow.status()["scan_live_revision"] is None

@@ -167,3 +167,16 @@ capture algorithm still uses apparent displacement, not verified translation.
 No changes were made to surveyed calibration, pose validation, world-frame
 tracking, occupancy safety gates, or planning. Markerless relocalization and
 automatic floor/scale validation remain separate follow-up work.
+
+
+## Simplified two-view workstation
+
+The main screen now displays the actual webcam on the left and the reconstructed
+scene on the right. Start/stop the live camera in the compact left view, or use
+Scan room for exclusive Atlas capture. While scanning, the left pane updates a
+bounded live JPEG from the capture process (approximately 5 Hz maximum);
+the accepted keyframe count remains separate. Pull the matching Atlas branch
+before scanning. After capture, use Reconstruct scene. The right pane switches
+between the 3D cloud and metric top-down map. Camera calibration, surveyed
+alignment, recovery configuration and logs are in Advanced settings. The full
+legacy dashboard is still available there. No geometry or metric gates changed.
