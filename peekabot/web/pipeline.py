@@ -36,7 +36,7 @@ class PipelineConfig:
     checkpoint: str = ".venv-runtime/models/osnet_x0_25_msmt17.pth"
     detector_config: str = "configs/detector_baseline.yaml"
     identity_config: str = "configs/identity_baseline.yaml"
-    device: str = "cpu"
+    device: str = "auto"
     stationary: bool = False
     motion_policy: str = "gap_tolerant"
 
@@ -96,6 +96,8 @@ class RealPipelineRuntime:
                 detector_versions=dict(self.detector.runtime_versions),
                 identity_config_id=self.verifier.config_id,
                 identity_device=backend.resolved_device,
+                detector_device=self.detector.resolved_device,
+                requested_device=config.device,
                 identity_checkpoint_sha256=backend.checkpoint_sha256,
             )
         except BaseException:
@@ -384,6 +386,16 @@ class PipelineSession:
                         tracks,
                         upstream_available=result.status is DetectorStatus.OK,
                     )
+                    # Export every acquired frame, not the downsampled browser view.
+                    # Bounding-box bottom is a proxy, never a verified foot location.
+                    from peekabot.recovery.atlas_evidence import frame_evidence
+
+                    self.log.write("atlas_frame", **frame_evidence(
+                        frame, accepted, self.identity.memory.target_uid,
+                        stationary=self.motion.stationary,
+                        feet_proxy_enabled=self.spatial.feet_visible,
+                        motion_ns=motion_stamp, source_kind=self.config.source,
+                    ))
                     prediction = self.motion.update(
                         frame, accepted, motion_t_ns=motion_stamp
                     )
