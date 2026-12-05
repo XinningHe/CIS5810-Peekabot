@@ -112,6 +112,7 @@ function render(){
   el("review").disabled=!lastEstimate;el("review").textContent=review?"Return to live belief":"Review last estimate";
   const shown=review&&lastEstimate?lastEstimate.view:spatial;
   renderRecovery(scene,shown);
+  el("recovery-detail").textContent=(review&&lastEstimate?"Historical · ":"")+(shown.detail||"");
   const blocker=shown.layers.find(l=>l.id==="occluding-voxel");if(blocker&&c)sourceScene.setLayer("occluding-voxel",blocker);else sourceScene.removeLayer("occluding-voxel");
   el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!lastEstimate?.candidate||s.busy||latest?.pipeline?.stationary!==false;
   if(mapReady){let a=el("map-link");if(!a){a=document.createElement("a");a.id="map-link";a.textContent="Source preview + planning grid JSON";a.download="peekabot-map.json";el("episode-container").append(a);}a.href="/api/v1/atlas/asset/cloud";a.hidden=false;}else if(el("map-link"))el("map-link").hidden=true;

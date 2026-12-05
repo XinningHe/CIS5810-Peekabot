@@ -231,6 +231,7 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
     settings = dict(robot_xy=robot_xy, robot_yaw=robot_yaw)
     motion = None
     candidates, plan_time_ns = [], None
+    demo_plan = {}
     plan_file = folder/"plan.json"
     log=folder/("beliefs-"+str(uuid.uuid4())+".jsonl")
     with open(episode) as f, log.open("x") as record:
@@ -249,6 +250,7 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
             if updated_settings != settings:
                 settings = updated_settings
                 candidates, plan_time_ns = [], None
+                demo_plan = {}
                 execution = settings.get("execution")
                 motion = (SimulatedRecovery(execution["candidate"]["path_xy"], settings["robot_yaw"],
                                             execution["candidate"]["yaw_rad"]) if execution else None)
@@ -269,6 +271,7 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                     trail.clear()
                     checkpoint_path.unlink(missing_ok=True)
                     candidates, plan_time_ns = [], None
+                    demo_plan = {}
                     last_uid=out["target_uid"]
                 if out["measurement_accepted"] and out["belief"] is not None:
                     trail.append(dict(time_ns=out["time_ns"],xy=out["belief"]["mean"][:2]))
@@ -277,15 +280,28 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                                                         observed_filter_trail=list(trail)))
                 if out["status"] != "PREDICTED":
                     candidates, plan_time_ns = [], None
+                    demo_plan = {}
                 elif out.get("plan_time_ns") is not None:
                     candidates, plan_time_ns = out["candidates"], out["plan_time_ns"]
+                    demo_plan = {k:out[k] for k in ("occluder","planning_reason","plan_valid_until_ns")
+                                 if k in out} if estimated else {}
                 if plan_time_ns is not None:
                     deadline = out.get("search_deadline_ns", 0)
                     publish_ns = time.perf_counter_ns()
-                    candidates = [c for c in candidates
-                                  if c["score"] > 0 and publish_ns + c["arrival_s"] * 1e9 <= deadline]
-                    if not candidates or not 0 <= (publish_ns - plan_time_ns) / 1e9 <= 0.65:
-                        candidates, plan_time_ns = [], None
+                    if estimated and "plan_valid_until_ns" in demo_plan:
+                        # Advisory arrival budget is distinct from current evidence expiry.
+                        valid = plan_time_ns <= publish_ns <= min(deadline,demo_plan["plan_valid_until_ns"])
+                        candidates = [c for c in candidates if valid and c["score"]>0]
+                        if not valid:
+                            demo_plan = {}
+                            plan_time_ns = None
+                    else:
+                        candidates = [c for c in candidates
+                                      if c["score"] > 0 and publish_ns + c["arrival_s"] * 1e9 <= deadline]
+                        if not candidates or not 0 <= (publish_ns - plan_time_ns) / 1e9 <= 0.65:
+                            candidates, plan_time_ns = [], None
+                    if estimated:
+                        out.update(demo_plan)
                 out["candidates"], out["plan_time_ns"] = candidates, plan_time_ns
                 out["simulated_robot"] = simulated_robot
                 out["robot_settings_revision"] = settings.get("revision")

@@ -69,3 +69,11 @@ assert.equal(face.positions.length,18);
 assert.ok(Array.from(face.positions).filter((_,i)=>i%3===2).every(v=>Math.abs(v-.4)<1e-6));
 assert.equal(occupiedSurfaceMesh({...surface,grid_id:"wrong"},grid).positions.length,0);
 console.log("PASS: original voxel surface coordinates and grid identity");
+
+const newDemo={...demoStatus,belief:{...demoStatus.belief,search_region:{schema:"atlas-search-region/1",runs:[[0,1,2]],area_m2:.04,supported_prior_mass:.5},planning_reason:"Positive visibility gain",candidates:[{xy:[.1,.3],path_xy:[[.1,.3]],yaw_rad:0,score:.3,action:"rotate",length_m:0,arrival_s:.5,visibility_gain:.35}]}};
+const searchView=recoveryView(newDemo,demoCloud,true);
+assert.equal(searchView.recovery,"Rotate in place");
+assert.ok(searchView.layers.some(l=>l.id==="search-region"));
+assert.ok(!searchView.layers.some(l=>l.id==="uncertainty"));
+assert.match(searchView.detail,/35 pp visibility/);
+console.log("PASS: conditional search region and advisory action details");
