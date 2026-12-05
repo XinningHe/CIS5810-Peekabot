@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -30,6 +31,33 @@ def test_empty_success() -> None:
     assert result.status is DetectorStatus.OK
     assert result.detections == ()
     assert result.error_code is None
+
+
+def test_ultralytics_receives_contiguous_bgr_from_rgb_contract() -> None:
+    rgb = np.array([[[10, 20, 30], [40, 50, 60]]], dtype=np.uint8)
+
+    def predict(*, source, **_):
+        np.testing.assert_array_equal(source, [[[30, 20, 10], [60, 50, 40]]])
+        assert source.flags.c_contiguous
+        return [SimpleNamespace(boxes=None)]
+
+    detector = YoloDetector(DetectorConfig(), predictor=lambda _: ())
+    detector._model = SimpleNamespace(predict=predict)
+    detector._predictor = None
+    assert detector.detect(packet(rgb=rgb)).status is DetectorStatus.OK
+
+
+def test_warmup_uses_known_capture_shape() -> None:
+    shapes = []
+
+    def predict(rgb):
+        shapes.append(rgb.shape)
+        return ()
+
+    config = DetectorConfig()
+    detector = YoloDetector(config, predictor=predict)
+    detector.warmup((1080, 1920))
+    assert shapes == [(1080, 1920, 3)] * config.runtime.warmup_frames
 
 
 def test_sort_filter_clip_flags_and_deterministic_ids() -> None:

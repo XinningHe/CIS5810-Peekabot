@@ -27,6 +27,7 @@ def main():
     parser.add_argument(
         "--checkpoint", default=".venv-runtime/models/osnet_x0_25_msmt17.pth"
     )
+    parser.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="cpu")
     parser.add_argument("--frames", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=120)
     args = parser.parse_args()
@@ -66,7 +67,7 @@ def main():
                 camera=args.camera,
                 video_path=args.video or "",
                 checkpoint=args.checkpoint,
-                device="cpu",
+                device=args.device,
             ),
         )
         seen = set()

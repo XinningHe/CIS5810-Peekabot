@@ -159,7 +159,7 @@ class DepthInput(PipelineCommandInput):
         default=".depth-models/depth_anything_v2_metric_hypersim_vits.pth",
         max_length=4096,
     )
-    device: Literal["cpu", "mps", "cuda"] = "cpu"
+    device: Literal["auto", "cpu", "mps", "cuda"] = "auto"
     camera_path: str = Field(default="", max_length=4096)
     camera_key: str = Field(default="", max_length=256)
     max_age_s: float = Field(default=2.0, ge=0.1, le=10)
@@ -250,14 +250,17 @@ def create_app(
 
     @app.get("/active-perception", include_in_schema=False)
     def active_perception_ui():
+        """Serve the combined Atlas and Peekabot workstation."""
         return FileResponse(static / "active_perception.html")
 
     @app.get("/api/v1/atlas/status")
     def atlas_status():
+        """Return the current workflow, camera ownership and runtime state."""
         return atlas.status()
 
     @app.post("/api/v1/atlas/action")
     def atlas_action(body: dict):
+        """Serialize workflow commands with live pipeline lifecycle changes."""
         with lock:
             try:
                 return atlas.action(body)
@@ -266,6 +269,7 @@ def create_app(
 
     @app.get("/api/v1/atlas/asset/{name}")
     def atlas_asset(name: str):
+        """Serve an allowlisted artifact from the active scene."""
         try:
             return FileResponse(atlas.asset(name), headers={"Cache-Control":"no-store"})
         except (ValueError, OSError) as exc:
@@ -273,9 +277,15 @@ def create_app(
 
     @app.get("/api/v1/atlas/tag/{ident}.png")
     def atlas_tag(ident: int):
+        """Render a printable ArUco tag and quiet zone as a PNG."""
         if not 0 <= ident < 50:
             raise HTTPException(404, "Marker ID must be 0–49")
-        import cv2
+        try:
+            import cv2
+        except ImportError as exc:
+            raise HTTPException(503, "OpenCV is unavailable. Run workstation setup.") from exc
+        if not hasattr(getattr(cv2, "aruco", None), "generateImageMarker"):
+            raise HTTPException(503, "OpenCV ArUco is unavailable. Run workstation setup.")
         dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
         tag = cv2.aruco.generateImageMarker(dictionary, ident, 400)
         tag = cv2.copyMakeBorder(tag, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)

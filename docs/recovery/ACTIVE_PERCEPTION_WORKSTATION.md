@@ -1,44 +1,49 @@
 # Atlas × Peekabot active-perception workstation
 
-Experimental branch: feature/active-perception-e2e in both repositories.
-The UI is served by Peekabot; Atlas owns scene geometry, voxel evidence, Kalman
-estimation and viewpoint planning. No copy of Atlas algorithms is embedded in
-JavaScript. The UI renders bounded previews of real artifacts and state.
+Use the `feature/active-perception-e2e` branch in both repositories. Peekabot
+owns acquisition, detection, identity enrollment and acceptance. Atlas owns the
+scene geometry, voxel evidence, world-frame belief and recovery planning. The
+browser renders bounded previews of the resulting artifacts.
 
 ## One-time environment setup
 
-Complete the existing [Peekabot runtime setup](IDENTITY_MOTION_STARTUP.md)
-(including the OSNet checkpoint and YOLO weights). In the sibling
-Robotics/Atlas repository, use the matching active-perception branch and install
-its editable package plus OpenCV in a separate native Python environment:
+From Peekabot, with native arm64 Python 3.11 and the sibling `Robotics` checkout:
+
 ```sh
-cd ../Robotics/Atlas
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]' 'opencv-python==4.11.0.86'
-.venv/bin/python -m pytest -ra
+bash scripts/workstation.sh setup
+bash scripts/workstation.sh launch
 ```
 
-Install MapAnything separately with its upstream native macOS instructions and
-a local checkpoint snapshot. Install the Atlas package into that environment
-too. The upstream source and checkpoint directory must exist; the reconstruction
-adapter checks the Git revision and records checkpoint hashes. Neither an
-upstream installer nor a successful MPS benchmark is supplied by this UI.
-See the Atlas branch's docs/ACTIVE_PERCEPTION_E2E.md for the adapter contract.
+Setup uses three virtual environments. Peekabot uses `.venv-runtime`, while
+Atlas and MapAnything use `.active-perception/atlas-venv` and
+`.active-perception/map-venv`. The script pins native Torch/Torchvision, uses
+the pinned Torchreid source and checks the downloaded model hashes. The
+MapAnything checkpoint is approximately 5 GB. Set `ATLAS_ROOT` to the directory
+containing the Atlas `pyproject.toml` if your checkout is elsewhere. Set
+`PYTHON311` to an explicit native interpreter when needed.
 
-From the Peekabot repository root, set the actual paths (adjust if needed):
-```sh
-export ATLAS_PYTHON="$PWD/../Robotics/Atlas/.venv/bin/python"
-export MAPANYTHING_SOURCE="$PWD/../map-anything"
-export MAPANYTHING_PYTHON="$MAPANYTHING_SOURCE/.venv/bin/python"
-export MAPANYTHING_MODEL="$MAPANYTHING_SOURCE/checkpoints/map-anything-apache"
-export MAPANYTHING_REVISION="$(git -C "$MAPANYTHING_SOURCE" rev-parse HEAD)"
-.venv-runtime/bin/python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1
-```
-Open http://localhost:8000/active-perception. The existing dashboard remains at
-http://localhost:8000. Do not expose this local one-operator service publicly.
-No second Atlas web server is necessary.
+Open [Active perception](http://localhost:8000/active-perception) or the
+[standalone dashboard](http://localhost:8000). Both share the same local service
+and live camera session. Only the process running the server needs camera
+access. Grant it under **System Settings → Privacy & Security → Camera** when
+macOS prompts, and restart it if directed.
 
-## Workflow
+## Unvalidated room preview
+
+1. Stop other camera clients. Check **Room is static and empty of moving
+   people**, select the camera and click **Scan room**. The app creates a
+   session if needed. Move slowly with sideways translation and overlapping
+   views. The last accepted keyframe appears as the count increases.
+2. Click **Reconstruct scene**. Reconstruction runs offline and the UI shows
+   the job log. The cloud is labeled unvalidated and can be orbited and zoomed.
+3. Load the session later from **Saved scene**. Metric occupancy, camera
+   localization and world-frame tracking require the surveyed experiment below.
+
+An image-only scan carries source identity and image dimensions. MapAnything
+estimates intrinsics, poses, point geometry and confidence. Scale requires an
+independent validation measurement. See [reconstruction evaluation](RECONSTRUCTION_EVALUATION.md).
+
+## Surveyed metric workflow
 
 1. Stop other camera clients. Create a new scene session. Supply measured
    checkerboard square size and internal corner counts. Allow camera access in
@@ -62,41 +67,76 @@ No second Atlas web server is necessary.
    landmarks must pass Atlas alignment gates. A missing/small/unreliable tag
    may require a new scan. Grid occupancy from learned depth is not safety
    certified. Unknown space is not navigable.
-5. Start live Peekabot in the embedded dashboard, set the same calibrated
-   camera index and declare the camera stationary. Point it at all nine tags.
-   Localize current frame using automatic tag detection and Atlas PnP-RANSAC
-   with held-out reprojection checks. Supplied pose/pixel sigmas are experimental
-   settings, not calibrated covariance. Do not physically move the camera.
-   A declared camera move, changed session or stale capture invalidates/stops
-   Atlas tracking. Undeclared motion is not detected automatically.
+5. Start live Peekabot in the embedded dashboard with the same calibrated camera
+   index. Fix the webcam with all nine tags visible, then declare it stationary
+   and click **Localize current frame**. Atlas uses PnP-RANSAC with held-out
+   reprojection checks. The supplied pose and pixel sigmas are experimental.
+   Declare **Camera moving** before relocating the webcam. Resume after a fresh
+   surveyed localization. Repeat the feet visibility declaration before adding
+   new world measurements. Keep the same live enrollment to retain the recent
+   posterior within its prediction horizon.
 6. Enroll the intended person in the embedded live video. Start Atlas tracking.
    Explicitly enable the bbox-bottom proxy only while feet are visible. This
    flag is separate from the legacy manual floor homography; no repeated
    floor calibration is required. Turn it off when feet are hidden or ambiguous.
-7. Supply a valid simulated robot XY and yaw, enable recovery planning, then
-   occlude the target. Inspect the observed-filter trail, Gaussian ellipse,
-   candidate viewpoints and geometric path. The plan is simulation guidance
-   only; the UI does not execute robot dynamics or move the webcam. A short
-   prediction horizon can legitimately produce no reachable candidates.
-   Physical evidence must come from the actual camera.
+7. Enter a simulated robot XY and yaw in a clear cell and enable recovery
+   planning. Occlude the target. Inspect the trail, predicted trajectory,
+   ellipse, candidates and path. Click **Simulate best viewpoint** when a fresh
+   reachable candidate is available. The simulated pose follows the planned
+   turns and translations at the planner's configured rates. For physical
+   reacquisition, move the webcam manually and relocalize it as in step 5.
 
 Stop Atlas jobs using the stop button. All raw scans, map artifacts, job logs,
 and belief JSONL recordings are local under active_perception_runs/ and ignored
 by Git. Saved scene selection restores completed geometry stages, never an old
 physical camera pose. Re-localize for every new session or moved webcam.
-Stopping a scan early preserves its partial capture but does not certify it;
-start a new scene to retry. The browser page is not a hardware test.
+An interrupted or failed scan is archived locally when retried in the same scene.
+Only completed reconstruction or validation stages become available after reload.
+
+## Coordinate frames
+
+| Data | Frame and provenance |
+| --- | --- |
+| Keyframes and detector pixels | Original camera pixels, with image size and capture timestamp. |
+| Unvalidated reconstruction | Model world frame, with per-view optical poses and learned confidence. |
+| Surveyed scene and grid | Right-handed world frame in metres, floor at Z=0 and +Z up. A fitted similarity transform maps reconstructed points and camera centres into this frame. |
+| Physical webcam | OpenCV camera axes, +X right, +Y down, +Z forward. `T_WC` maps optical coordinates to the surveyed world. `K` and distortion refer to the actual incoming resolution. |
+| Target state | `[x, y, vx, vy]` in the surveyed XY plane, with a covariance propagated from the last identity-approved measurement. |
+| Simulated robot | Independent world XY and yaw in radians about +Z. Model predictions and simulated poses cannot generate accepted observations. |
+
+Ground-plane measurements undistort the accepted pixel and intersect its
+world-frame ray with Z=0. A fresh confirmed detection, a valid stationary
+physical pose and an explicit feet-visible declaration are required. The
+operator-supplied pixel and pose sigmas are experimental. An uncertainty ellipse
+requires held-out coverage tests before it can be interpreted as calibrated.
 
 ## Validation status
 
-Synthetic API, marker-center and scene-state regression tests are included.
-Run the full repository suite and JavaScript syntax check:
+Run the full repository suites and browser checks:
 ```sh
 .venv-runtime/bin/python -m pytest -ra
+PYTHONPATH=../Robotics/Atlas/src .active-perception/atlas-venv/bin/python -m pytest -ra ../Robotics/Atlas
 node --check peekabot/web/static/active_perception.js
+node scripts/test_pipeline_ui.cjs
+node scripts/test_depth_ui.cjs
 ```
-Actual camera capture, metric accuracy, reconstruction backend compatibility,
-native MPS latency, real identity accuracy, physical recovery improvement and
-covariance calibration require independent local experiments. The current
-design does not implement markerless localization, automatic dynamic masking,
-cross-session belief continuity or physical robot execution.
+Record camera poses and target ground truth independently. Keep the runtime
+JSONL, scan and recordings local. Separate held-out spatial truth and manual
+identity labels from reconstruction and estimator inputs. Use repeated static,
+walking, reversal, occlusion and distractor trials, and include failed
+localization, incomplete maps and episodes with no reachable viewpoint.
+
+## Remaining controlled physical trials
+
+| Trial | Physical action and independent reference | Compare and report |
+| --- | --- | --- |
+| Geometry and reload | Scan the room, survey fit and held-out tags, and record additional check distances across the room. Reopen the same saved scene. | Reconstructed distances against the independent distances, fit and held-out residuals, missing surfaces and saved map identity. |
+| Camera localization | Fix the MacBook at independently measured viewpoints. Capture repeated poses, including a moved-camera reacquisition and a frame with several tags obscured. | Translation and orientation error, held-out pixel error, accepted and rejected poses, and time to relocalize. |
+| Target motion | Mark floor positions independently. Record stationary, straight walking and reversal trials. Use an independently timed reference recording or explicit annotated events. | Metre error and forecast displacement at fixed offsets for hold-last and world-frame constant velocity. Report image-space predictor error in pixels and empirical ellipse coverage in world XY. |
+| Identity and occlusion | Enroll a person, then record short and long complete occlusions and an unenrolled distractor crossing or reappearing first. Label target visibility and identity frame-by-frame independently. | Identity switches, false reidentifications, recovery rate and latency. Include episodes with no recovery. |
+| Viewpoint recovery | Repeat equivalent occlusions from the same start, alternating stationary observation, last-known-position recovery and Atlas viewpoint selection. Record obstacle geometry and follow each physical move with surveyed localization. | Reachability, path length, travel time, reacquisition success or failure, latency and improvement across matched trials. Keep simulated and physical arrival timestamps distinct. |
+
+Use the [metrics toolkit](../../peekabot_metrics_toolkit/README.md) for existing
+recording, independent annotation and scoring entry points. Report the unit and
+timestamp source for each metric. Use trial-level summaries since adjacent
+frames from one capture share motion, lighting and occlusion conditions.

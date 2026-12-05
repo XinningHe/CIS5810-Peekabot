@@ -1,5 +1,6 @@
 """Synthetic contract tests; no claims about physical calibration or GPU inference."""
 import json
+import time
 from types import SimpleNamespace
 import numpy as np
 import pytest
@@ -50,6 +51,56 @@ def test_survey_rejects_duplicate_tags(tmp_path):
     path.write_text(json.dumps(value))
     with pytest.raises(ValueError,match="Unique"):
         survey(path)
+
+
+def test_preview_scan_passes_no_calibration_and_keeps_partial_capture(tmp_path, monkeypatch):
+    workflow = AtlasWorkflow(Live(), tmp_path)
+    workflow.action({"task": "new"})
+    with pytest.raises(ValueError, match="empty"):
+        workflow.action({"task": "scan", "preview": True})
+    scan = workflow.folder / "scan"
+    scan.mkdir()
+    (scan / "keyframe_0000.png").write_bytes(b"partial")
+    launched = []
+    monkeypatch.setattr(workflow, "_interpreter", lambda kind: "atlas-python")
+    monkeypatch.setattr(workflow, "_launch", lambda stage, commands: launched.extend(commands))
+
+    workflow.action({"task": "scan", "preview": True, "static_room": True, "camera": 1})
+
+    assert workflow.camera == 1
+    assert launched[0][:3] == ["atlas-python", "-m", "atlas.perception.capture"]
+    assert "--calibration" not in launched[0]
+    assert "webcam:1" in launched[0]
+    assert len(list((workflow.folder / "partial-scans").glob("*/keyframe_0000.png"))) == 1
+    with pytest.raises(ValueError, match="Validate metric map"):
+        workflow.action({"task": "localize"})
+
+
+def test_simulation_uses_only_current_atlas_candidate(tmp_path, monkeypatch):
+    workflow = AtlasWorkflow(Live(), tmp_path)
+    workflow.action({"task": "new"})
+    workflow.stage = "track"
+    workflow.thread = SimpleNamespace(is_alive=lambda: True)
+    workflow.pose_run = "webcam-run"
+    monkeypatch.setattr(workflow, "_current_pose", lambda: True)
+    workflow.action(dict(task="plan", robot_xy=[0, 0], robot_yaw=0))
+    settings = workflow._read("plan.json")
+    candidate = dict(path_xy=[[0, 0], [0.15, 0]], yaw_rad=0.)
+    now = time.perf_counter_ns()
+    belief = dict(time_ns=now, plan_time_ns=now, candidates=[candidate],
+                  simulated_robot=dict(xy=[0, 0], yaw_rad=0., state="ready"),
+                  robot_settings_revision=settings["revision"])
+    workflow._json("belief.json", belief)
+
+    workflow.action(dict(task="simulate", candidate=dict(path_xy=[[10, 10]], yaw_rad=1.)))
+
+    execution = workflow._read("plan.json")["execution"]
+    assert execution["candidate"] == candidate
+    with pytest.raises(ValueError, match="already running"):
+        workflow.action(dict(task="simulate"))
+    workflow.action(dict(task="plan", robot_xy=[1, 1], robot_yaw=0))
+    with pytest.raises(ValueError, match="fresh reachable"):
+        workflow.action(dict(task="simulate"))
 
 
 def test_marker_center_from_synthetic_image():

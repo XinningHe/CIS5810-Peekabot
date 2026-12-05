@@ -49,3 +49,4 @@ camera_calibrations/
 
 # Private room scans, surveyed maps and live beliefs
 active_perception_runs/
+.active-perception/

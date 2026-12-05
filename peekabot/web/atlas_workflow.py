@@ -11,7 +11,10 @@ from uuid import UUID, uuid4
 
 
 class AtlasWorkflow:
+    """Own one active scene and coordinate jobs with Peekabot's live session."""
+
     def __init__(self, live, root="active_perception_runs"):
+        """Initialize local storage and the shared live-pipeline reference."""
         self.live=live
         self.root=Path(root).resolve()
         self.lock=RLock()
@@ -30,31 +33,76 @@ class AtlasWorkflow:
 
     @property
     def busy(self):
+        """Report whether a workflow thread still owns its resources."""
         return bool(self.thread and self.thread.is_alive())
 
     @property
     def blocks_pipeline(self):
+        """Prevent live startup during exclusive capture or offline geometry jobs."""
         with self.lock:
             return self.busy and self.stage in ("calibrate","scan","reconstruct","align")
 
     def _json(self,name,value):
+        """Atomically publish JSON inside the active scene."""
         path=self.folder/name
         tmp=path.with_suffix(".tmp")
         tmp.write_text(json.dumps(value,allow_nan=False))
         tmp.replace(path)
 
     def _read(self,name):
+        """Read a scene JSON artifact once its writer has published it."""
         path=self.folder/name
         return json.loads(path.read_text()) if path.is_file() else None
 
     def _interpreter(self, kind):
-        default=Path.cwd().parent/("Robotics/Atlas/.venv/bin/python" if kind=="atlas" else "map-anything/.venv/bin/python")
-        path=Path(os.environ.get("ATLAS_PYTHON" if kind=="atlas" else "MAPANYTHING_PYTHON",str(default))).expanduser().absolute()
-        if not path.is_file():
-            raise ValueError(f"Missing {kind} interpreter: {path}; configure environment")
+        """Locate the executable for the requested isolated environment."""
+        if kind == "atlas":
+            variable = "ATLAS_PYTHON"
+            defaults = (Path(".active-perception/atlas-venv/bin/python"),
+                        Path("../Robotics/Atlas/.venv/bin/python"))
+        else:
+            variable = "MAPANYTHING_PYTHON"
+            defaults = (Path(".active-perception/map-venv/bin/python"),
+                        Path("../map-anything/.venv/bin/python"))
+        default = next((path for path in defaults if path.is_file()), defaults[0])
+        path = Path(os.environ.get(variable, str(default))).expanduser().absolute()
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError(f"Missing {kind} interpreter at {path}. Run workstation setup or set {variable}.")
         return str(path)
 
+    def _reconstruction_config(self):
+        """Resolve pinned reconstruction paths and require complete model files."""
+        default = Path(".active-perception/map-anything")
+        if not default.is_dir():
+            default = Path("../map-anything")
+        source = Path(os.environ.get("MAPANYTHING_SOURCE", str(default))).expanduser().resolve()
+        model = Path(os.environ.get("MAPANYTHING_MODEL", str(source/"checkpoints/map-anything-apache"))).expanduser().resolve()
+        revision = os.environ.get("MAPANYTHING_REVISION")
+        if not revision or not (source/"mapanything").is_dir() or not all(
+            (model/name).is_file() for name in ("config.json", "model.safetensors")
+        ):
+            raise ValueError("Run workstation setup or configure MAPANYTHING_SOURCE, MAPANYTHING_MODEL and MAPANYTHING_REVISION.")
+        return self._interpreter("map"), source, model, revision
+
+    def _runtime(self, pipeline):
+        """Report backend configuration and actual live model and frame state."""
+        runtime = {}
+        for name, check in (("atlas", lambda: self._interpreter("atlas")),
+                            ("reconstruction", self._reconstruction_config)):
+            try:
+                check()
+            except ValueError as exc:
+                runtime[name] = {"configured": False, "detail": str(exc)}
+            else:
+                runtime[name] = {"configured": True}
+        running = pipeline.get("status") == "running"
+        runtime["live"] = {"models": pipeline.get("model_metadata") if running else None,
+                           "frame_current": running and bool(pipeline.get("frame_token")) and not pipeline.get("frame_stale"),
+                           "error": pipeline.get("error")}
+        return runtime
+
     def _current_pose(self):
+        """Check whether the pose still refers to the active stationary webcam."""
         if self.pose_run is None or "localize" not in self.completed:
             return False
         p=self.live.snapshot().get("pipeline",{})
@@ -64,6 +112,7 @@ class AtlasWorkflow:
                 and p.get("stationary") is True)
 
     def saved_scenes(self):
+        """List recent saved sessions that the browser is allowed to load."""
         # Only sessions created by this workflow are listed. Never accept an
         # arbitrary filesystem path from a browser.
         if not self.root.is_dir():
@@ -84,10 +133,12 @@ class AtlasWorkflow:
         return result
 
     def _persist(self):
+        """Store completed geometry stages for later reload."""
         self._json("session.json",dict(schema="atlas-workflow/1",camera=self.camera,
             completed=sorted(self.completed.intersection({"calibrate","scan","reconstruct","align"}))))
 
     def status(self):
+        """Build a bounded status snapshot with current physical evidence only."""
         with self.lock:
             logs=""
             if self.folder and (self.folder/"job.log").is_file():
@@ -104,6 +155,9 @@ class AtlasWorkflow:
                         status=self.result,busy=self.busy,error=self.error,log=logs,
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
                         pipeline_status=p.get("status","off"),pose_current=pose_current,
+                        camera_owner=self.stage if self.busy and self.stage in ("calibrate","scan")
+                        else "peekabot" if self.live.alive else None,
+                        runtime=self._runtime(p),
                         saved=self.saved_scenes(),
                         preview=bool(self.folder and (self.folder/"preview.jpg").is_file()),
                         cloud=bool(self.folder and (self.folder/"cloud.json").is_file()),
@@ -111,6 +165,7 @@ class AtlasWorkflow:
                         belief=belief,feet_proxy=p.get("atlas_feet_proxy",False))
 
     def asset(self,name):
+        """Resolve an active-scene artifact to an allowlisted local file."""
         with self.lock:
             if not self.folder:
                 raise ValueError("Create a scene session first")
@@ -125,10 +180,12 @@ class AtlasWorkflow:
             return self.folder/paths[name]
 
     def _launch(self,stage,commands):
+        """Start an exclusive job and publish its outcome after cleanup."""
         self.stage,self.result,self.error=stage,"running",None
         self.cancel=False
         folder=self.folder
         def run():
+            """Own child processes and retain diagnostics for the current job."""
             error=None
             try:
                 with (folder/"job.log").open("wb") as log:
@@ -178,6 +235,7 @@ class AtlasWorkflow:
         self.thread.start()
 
     def close(self):
+        """Cancel the active job and allow its subprocess to exit."""
         with self.lock:
             self.cancel=True
             thread=self.thread
@@ -185,6 +243,7 @@ class AtlasWorkflow:
             thread.join(timeout=7)
 
     def action(self,body):
+        """Validate and apply one operator action against the current scene."""
         with self.lock:
             task=body.get("task")
             if task=="stop":
@@ -197,16 +256,36 @@ class AtlasWorkflow:
                     raise ValueError("Proxy must be explicitly enabled/disabled")
                 self.live.atlas_set_proxy(self.pose_run,self.pose_generation,body["enabled"])
                 return self.status()
-            if task=="plan":
+            if task in ("plan", "simulate"):
                 if self.stage!="track" or not self.busy or not self._current_pose():
                     raise ValueError("Start localized tracking first")
-                xy=body.get("robot_xy")
-                yaw=float(body.get("robot_yaw",0.))
-                if xy is not None and (len(xy)!=2 or not all(math.isfinite(float(x)) for x in xy)):
-                    raise ValueError("Finite simulated robot XY required")
-                if not math.isfinite(yaw):
-                    raise ValueError("Finite robot yaw required")
-                self._json("plan.json",dict(robot_xy=xy,robot_yaw=yaw))
+                if task == "plan":
+                    xy = body.get("robot_xy")
+                    yaw = float(body.get("robot_yaw", 0.))
+                    if xy is not None:
+                        if not isinstance(xy, list) or len(xy) != 2:
+                            raise ValueError("Finite simulated robot XY required")
+                        xy = [float(value) for value in xy]
+                    if not all(math.isfinite(value) for value in [yaw, *(xy or [])]):
+                        raise ValueError("Finite simulated robot XY and yaw required")
+                    self._json("plan.json", dict(live_run=self.pose_run, revision=str(uuid4()),
+                                                robot_xy=xy, robot_yaw=yaw))
+                else:
+                    belief = self._read("belief.json") or {}
+                    plan_time = belief.get("plan_time_ns")
+                    now_ns = time.perf_counter_ns()
+                    robot = belief.get("simulated_robot") or {}
+                    settings = self._read("plan.json") or {}
+                    current = settings.get("execution")
+                    if current and (robot.get("execution_id") != current["id"] or robot["state"] != "arrived"):
+                        raise ValueError("Recovery simulation is already running")
+                    if (settings.get("revision") != belief.get("robot_settings_revision") or
+                            plan_time is None or not 0 <= (now_ns - plan_time) / 1e9 <= 0.65 or
+                            not belief.get("candidates") or not robot):
+                        raise ValueError("Wait for a fresh reachable recovery viewpoint")
+                    self._json("plan.json", dict(live_run=self.pose_run, revision=str(uuid4()), robot_xy=robot["xy"],
+                        robot_yaw=robot["yaw_rad"], execution=dict(id=str(uuid4()), started_ns=now_ns,
+                        candidate=belief["candidates"][0])))
                 return self.status()
             if self.busy:
                 raise ValueError("A workflow job already owns resources")
@@ -215,6 +294,7 @@ class AtlasWorkflow:
                     raise ValueError("Stop live camera before creating scene")
                 self.folder=self.root/str(uuid4())
                 self.folder.mkdir(parents=True)
+                self.camera=0
                 self.completed.clear()
                 self.pose_run=self.pose_generation=None
                 self.stage,self.result,self.error="idle","idle",None
@@ -248,47 +328,71 @@ class AtlasWorkflow:
             f=str(self.folder)
             if task in ("calibrate","scan","reconstruct","align") and self.live.alive:
                 raise ValueError("Stop Peekabot camera before this stage")
-            if task in self.completed and task not in ("localize","track"):
+            rerun = task == "reconstruct" and body.get("rerun") is True and "align" not in self.completed
+            if task in self.completed and task not in ("localize","track") and not rerun:
                 raise ValueError("Stage already complete; start a new scene to replace it")
             if task=="calibrate":
-                self.camera=int(body.get("camera",0))
-                if not 0<=self.camera<=20:
+                camera=int(body.get("camera",self.camera))
+                if not 0<=camera<=20:
                     raise ValueError("Camera index out of range")
+                if "scan" in self.completed and camera != self.camera:
+                    raise ValueError("Use the camera that captured this scan or create a new scene")
                 columns=int(body.get("columns",9)); rows=int(body.get("rows",6))
                 square=float(body["square_m"])
-                self._launch(task,[[sys.executable,self.worker,task,f,"--camera",str(self.camera),
+                self.camera=camera
+                self._launch(task,[[sys.executable,self.worker,task,f,"--camera",str(camera),
                     "--columns",str(columns),"--rows",str(rows),"--square",str(square)]])
             elif task=="scan":
-                if "calibrate" not in self.completed or body.get("static_room") is not True:
-                    raise ValueError("Calibrate and explicitly confirm empty static room")
+                calibrated = "calibrate" in self.completed
+                if not calibrated and body.get("preview") is not True:
+                    raise ValueError("Calibrate the camera or request an unvalidated preview")
+                if body.get("static_room") is not True:
+                    raise ValueError("Confirm that the room is empty of moving people")
+                camera = int(body.get("camera", self.camera))
+                if not 0 <= camera <= 20:
+                    raise ValueError("Camera index out of range")
+                if calibrated and camera != self.camera:
+                    raise ValueError("Use the calibrated camera or create a new scene")
                 count=int(body.get("keyframes",12))
                 if not 3<=count<=24:
                     raise ValueError("Choose 3–24 keyframes")
+                command = [self._interpreter("atlas"), "-m", "atlas.perception.capture",
+                           "--camera", str(camera), "--camera-key", f"webcam:{camera}",
+                           "--output", str(self.folder/"scan"), "--max-keyframes", str(count), "--static-room"]
+                if calibrated:
+                    command.extend(["--calibration", str(self.folder/"calibration.json")])
                 if (self.folder/"scan").exists():
-                    raise ValueError("Previous scan retained; create a new scene to retry")
-                self._launch(task,[[self._interpreter("atlas"),"-m","atlas.perception.capture",
-                    "--camera",str(self.camera),"--camera-key",f"webcam:{self.camera}",
-                    "--calibration",str(self.folder/"calibration.json"),
-                    "--output",str(self.folder/"scan"),"--max-keyframes",str(count),"--static-room"]])
+                    archive = self.folder/"partial-scans"
+                    archive.mkdir(exist_ok=True)
+                    (self.folder/"scan").rename(archive/str(uuid4()))
+                self.camera = camera
+                self._launch(task, [command])
             elif task=="reconstruct":
                 if "scan" not in self.completed:
                     raise ValueError("Complete a valid static scan first")
-                source=Path(os.environ.get("MAPANYTHING_SOURCE",str(Path.cwd().parent/"map-anything"))).expanduser().resolve()
-                model=Path(os.environ.get("MAPANYTHING_MODEL",str(source/"checkpoints/map-anything-apache"))).expanduser().resolve()
-                revision=os.environ.get("MAPANYTHING_REVISION")
-                if not revision or not source.is_dir() or not model.is_dir():
-                    raise ValueError("Set MAPANYTHING_SOURCE, MAPANYTHING_MODEL and MAPANYTHING_REVISION before launch")
                 device=body.get("device","auto")
                 if device not in ("auto","cpu","mps","cuda"):
                     raise ValueError("Invalid inference device")
-                if (self.folder/"raw.npz").exists():
+                if (self.folder/"raw.npz").exists() and not rerun:
                     # A prior preview failure must not require repeating inference.
                     self._launch(task,[[self._interpreter("atlas"),self.worker,"preview",f]])
                 else:
-                    self._launch(task,[[self._interpreter("map"),"-m","atlas.perception.reconstruct","mapanything",
+                    interpreter, source, model, revision = self._reconstruction_config()
+                    atlas_python = self._interpreter("atlas")
+                    if rerun:
+                        archive = self.folder/"reconstruction-attempts"/str(uuid4())
+                        archive.mkdir(parents=True)
+                        for name in ("raw.npz", "cloud.json", "metric.npz", "voxels.npz", "room.ply",
+                                     "anchors.json", "job.log"):
+                            path = self.folder/name
+                            if path.is_file():
+                                path.rename(archive/name)
+                        self.completed.discard("reconstruct")
+                        self._persist()
+                    self._launch(task,[[interpreter,"-m","atlas.perception.reconstruct","mapanything",
                         "--scan",str(self.folder/"scan"),"--source",str(source),"--revision",revision,
                         "--model-dir",str(model),"--device",device,"--output",str(self.folder/"raw.npz")],
-                        [self._interpreter("atlas"),self.worker,"preview",f]])
+                        [atlas_python,self.worker,"preview",f]])
             elif task=="align":
                 if "reconstruct" not in self.completed:
                     raise ValueError("Reconstruct first")
@@ -305,6 +409,8 @@ class AtlasWorkflow:
             elif task=="localize":
                 if "align" not in self.completed:
                     raise ValueError("Validate metric map first")
+                if "calibrate" not in self.completed:
+                    raise ValueError("Measure webcam intrinsics before physical localization")
                 frame,run,camera,generation=self.live.atlas_localization_frame()
                 if camera!=self.camera:
                     raise ValueError("Webcam differs from calibrated camera")
@@ -319,10 +425,13 @@ class AtlasWorkflow:
                 if not self._current_pose():
                     raise ValueError("Localize this current stationary physical webcam first")
                 (self.folder/"belief.json").unlink(missing_ok=True)
-                self._json("plan.json",dict(robot_xy=None,robot_yaw=0.))
+                settings = self._read("plan.json") or {}
+                if settings.get("live_run") != self.pose_run:
+                    self._json("plan.json", dict(live_run=self.pose_run, revision=str(uuid4()),
+                                                robot_xy=None, robot_yaw=0.))
                 self.live.atlas_set_proxy(self.pose_run,self.pose_generation,False)
                 self._launch(task,[[self._interpreter("atlas"),self.worker,task,f,
-                    "--episode",str(self.live.log.path.resolve())]])
+                    "--episode",str(self.live.log.path.resolve()),"--episode-id",self.live.log.episode_id]])
             else:
                 raise ValueError("Unknown workflow task")
             return self.status()

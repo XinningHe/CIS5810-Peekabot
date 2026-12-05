@@ -86,7 +86,7 @@
           <label>Official metric source checkout<input id="depth-source" value=".depth-models/source" /></label>
           <label>Indoor Small metric checkpoint<input id="depth-checkpoint" value=".depth-models/depth_anything_v2_metric_hypersim_vits.pth" /></label>
           <label>Depth input size<select id="depth-input-size"><option value="364">364 — faster, check accuracy</option><option value="518">518 — original baseline</option></select></label>
-          <label>Depth device<select id="depth-device"><option value="cpu">CPU</option><option value="mps">Apple MPS (requires device validation)</option><option value="cuda">CUDA</option></select></label>
+          <label>Depth device<select id="depth-device"><option value="auto">Auto (MPS on Apple Silicon)</option><option value="cpu">CPU</option><option value="mps">Apple MPS</option><option value="cuda">CUDA</option></select></label>
           <label>Intrinsic calibration JSON (optional for forward depth)<input id="depth-camera" placeholder="camera_calibrations/webcam0.json" /></label>
           <label>Camera identity (required for replaying a calibrated camera)<input id="depth-camera-key" placeholder="Default webcam:0 or recording identity" /></label>
           <p>No floor calibration or obstacle truth is used. Without matching intrinsics, surface range stays unavailable. Forward depth is a model estimate, not a validated distance.</p>

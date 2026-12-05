@@ -14,12 +14,15 @@ async function request(path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok)
-    throw new Error(
+  if (!response.ok) {
+    const error = new Error(
       typeof data.detail === "string"
         ? data.detail
         : JSON.stringify(data.detail),
     );
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -168,13 +171,24 @@ element("occlude").onclick = () =>
     }),
   );
 element("ack").onclick = () =>
-  command(() =>
-    request("/api/v1/waypoints/ack", {
-      epoch: current.epoch,
-      plan_id: current.plan_id,
-      waypoint_index: current.next_waypoint,
-    }),
-  );
+  command(async () => {
+    const snapshot = current;
+    try {
+      return await request("/api/v1/waypoints/ack", {
+        epoch: snapshot.epoch,
+        plan_id: snapshot.plan_id,
+        waypoint_index: snapshot.next_waypoint,
+      });
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      const latest = await request("/api/v1/state");
+      if (latest.ack_allowed && latest.epoch === snapshot.epoch &&
+          latest.plan_id === snapshot.plan_id && latest.next_waypoint === snapshot.next_waypoint) {
+        throw error;
+      }
+      return latest;
+    }
+  });
 element("reset").onclick = () =>
   command(async () => {
     const data = await request("/api/v1/reset", { mode: "simulation" });

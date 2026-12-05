@@ -13,6 +13,7 @@ import numpy as np
 
 
 def write_json(path, value):
+    """Publish a complete JSON file in place for concurrent readers."""
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(value, allow_nan=False, indent=2))
@@ -20,6 +21,7 @@ def write_json(path, value):
 
 
 def calibrate(folder, camera, columns, rows, square):
+    """Fit intrinsics from diverse views of a measured checkerboard."""
     import cv2
     folder = Path(folder)
     if not (4 <= columns <= 20 and 4 <= rows <= 20 and .005 <= square <= .2):
@@ -82,6 +84,7 @@ def calibrate(folder, camera, columns, rows, square):
 
 
 def tag_centers(rgb):
+    """Return unique marker centers and projected areas in image pixels."""
     import cv2
     gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
     dictionary=cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
@@ -103,6 +106,7 @@ def tag_centers(rgb):
 
 
 def survey(path):
+    """Load distinct fit and holdout tags in the measured world frame."""
     rows=json.loads(Path(path).read_text())
     fit,held=rows["fit"],rows["holdout"]
     if len(fit)<6 or len(held)<3 or len(fit)+len(held)>50:
@@ -121,6 +125,7 @@ def survey(path):
 
 
 def align_tags(folder):
+    """Align reconstruction using measured tags and build voxel evidence."""
     from atlas.perception.scene import SceneBundle, align, export_ply
     from atlas.perception.grid import from_scene
     folder=Path(folder)
@@ -151,6 +156,7 @@ def align_tags(folder):
 
 
 def localize_tags(folder, run_id, camera_index):
+    """Estimate a physical pose from a frame of the calibrated stationary camera."""
     import cv2
     from atlas.perception.scene import SceneBundle
     from atlas.perception.capture import calibration
@@ -183,16 +189,35 @@ def localize_tags(folder, run_id, camera_index):
         covariance_status="operator supplied; uncalibrated"))
 
 
-def track(folder, episode, robot_xy, robot_yaw):
+def track(folder, episode, episode_id, robot_xy, robot_yaw):
+    """Consume live frame evidence and publish the Atlas belief and simulation state."""
     from atlas.perception.scene import SceneBundle
     from atlas.perception.grid import VoxelMap
     from atlas.perception.evidence_runtime import EvidenceSession
+    from atlas.perception.planner import SimulatedRecovery
+
     folder=Path(folder)
     runtime=EvidenceSession(SceneBundle.load(folder/"metric.npz"),
         VoxelMap.load(folder/"voxels.npz"),json.loads((folder/"pose.json").read_text()),
         mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw)
     trail=deque(maxlen=120)
     last_uid=None
+    checkpoint_path = folder/"world-checkpoint.json"
+    if checkpoint_path.is_file():
+        try:
+            saved = json.loads(checkpoint_path.read_text())
+            posterior = saved["posterior"]
+            if posterior["episode_id"] == episode_id:
+                runtime.restore_checkpoint(posterior)
+                trail.extend(saved["observed_filter_trail"])
+                last_uid = posterior["target_uid"]
+        except (KeyError, ValueError, TypeError) as exc:
+            print(f"Rejected saved live belief: {exc}", flush=True)
+
+    settings = dict(robot_xy=robot_xy, robot_yaw=robot_yaw)
+    motion = None
+    candidates, plan_time_ns = [], None
+    plan_file = folder/"plan.json"
     log=folder/("beliefs-"+str(uuid.uuid4())+".jsonl")
     with open(episode) as f, log.open("x") as record:
         f.seek(0,2)
@@ -203,18 +228,47 @@ def track(folder, episode, robot_xy, robot_yaw):
                 f.seek(pos)
                 time.sleep(.025)
                 continue
-            plan_file=folder/"plan.json"
-            if plan_file.exists():
-                settings=json.loads(plan_file.read_text())
-                runtime.robot_xy=settings.get("robot_xy")
-                runtime.robot_yaw=settings.get("robot_yaw",0.)
-            out=runtime.consume(json.loads(line))
+            event = json.loads(line)
+            if event.get("kind") != "atlas_frame":
+                continue
+            updated_settings = json.loads(plan_file.read_text()) if plan_file.is_file() else settings
+            if updated_settings != settings:
+                settings = updated_settings
+                candidates, plan_time_ns = [], None
+                execution = settings.get("execution")
+                motion = (SimulatedRecovery(execution["candidate"]["path_xy"], settings["robot_yaw"],
+                                            execution["candidate"]["yaw_rad"]) if execution else None)
+            now_ns = time.perf_counter_ns()
+            simulated_robot = None
+            if motion is not None:
+                execution = settings["execution"]
+                simulated_robot = motion.pose_at((now_ns - execution["started_ns"]) / 1e9)
+                simulated_robot.update(path_xy=execution["candidate"]["path_xy"], execution_id=execution["id"])
+            elif settings.get("robot_xy") is not None:
+                simulated_robot = dict(xy=settings["robot_xy"], yaw_rad=settings["robot_yaw"], state="ready")
+            runtime.robot_xy = (simulated_robot["xy"] if simulated_robot and
+                                simulated_robot["state"] != "moving" else None)
+            runtime.robot_yaw = simulated_robot["yaw_rad"] if simulated_robot else 0.
+            out=runtime.consume(event, now_ns=now_ns)
             if out is not None:
                 if out["target_uid"]!=last_uid:
                     trail.clear()
+                    checkpoint_path.unlink(missing_ok=True)
+                    candidates, plan_time_ns = [], None
                     last_uid=out["target_uid"]
                 if out["measurement_accepted"] and out["belief"] is not None:
                     trail.append(dict(time_ns=out["time_ns"],xy=out["belief"]["mean"][:2]))
+                    write_json(checkpoint_path, dict(posterior=runtime.checkpoint(),
+                                                    observed_filter_trail=list(trail)))
+                if out["status"] != "PREDICTED":
+                    candidates, plan_time_ns = [], None
+                elif out.get("plan_time_ns") is not None:
+                    candidates, plan_time_ns = out["candidates"], out["plan_time_ns"]
+                if plan_time_ns is not None and (now_ns - plan_time_ns) / 1e9 > 0.65:
+                    candidates, plan_time_ns = [], None
+                out["candidates"], out["plan_time_ns"] = candidates, plan_time_ns
+                out["simulated_robot"] = simulated_robot
+                out["robot_settings_revision"] = settings.get("revision")
                 out["observed_filter_trail"]=list(trail)
                 record.write(json.dumps(out,allow_nan=False)+"\n")
                 record.flush()
@@ -222,6 +276,7 @@ def track(folder, episode, robot_xy, robot_yaw):
 
 
 def preview(folder):
+    """Write bounded scene, camera-trajectory and occupancy data for the browser."""
     from atlas.perception.scene import SceneBundle
     from atlas.perception.grid import VoxelMap
     folder=Path(folder)
@@ -231,8 +286,14 @@ def preview(folder):
     mask=b.valid[:,::stride,::stride]
     pts=b.xyz[:,::stride,::stride][mask][:12000]
     colors=b.rgb[:,::stride,::stride][mask][:12000]
+    confidence=b.confidence[:,::stride,::stride][mask][:12000]
     data=dict(points=pts.tolist(),colors=colors.tolist(),metric=name=="metric.npz",
-              cameras=b.T_WC[:,:3,3].tolist(),map_id=b.meta["map_id"])
+              cameras=b.T_WC[:,:3,3].tolist(),map_id=b.meta["map_id"],
+              reconstruction=dict(backend=b.meta.get("backend"), device=b.meta.get("requested_device"),
+                                  inference_seconds=b.meta.get("inference_seconds"),
+                                  valid_fraction=float(b.valid.mean()),
+                                  confidence_p10_p50_p90=np.percentile(confidence, [10, 50, 90]).tolist()
+                                  if confidence.size else None))
     if (folder/"voxels.npz").exists():
         v=VoxelMap.load(folder/"voxels.npz")
         clear=v.ground_clearance(.45,.22)
@@ -249,6 +310,7 @@ def preview(folder):
 
 
 def main():
+    """Dispatch an isolated workstation subprocess command."""
     p=argparse.ArgumentParser()
     p.add_argument("task",choices=["calibrate","align","localize","track","preview"])
     p.add_argument("folder")
@@ -258,6 +320,7 @@ def main():
     p.add_argument("--square",type=float,default=.025)
     p.add_argument("--run-id")
     p.add_argument("--episode")
+    p.add_argument("--episode-id")
     p.add_argument("--robot-xy",type=float,nargs=2)
     p.add_argument("--robot-yaw",type=float,default=0.)
     args=p.parse_args()
@@ -269,7 +332,7 @@ def main():
     elif args.task=="localize":
         localize_tags(args.folder,args.run_id,args.camera)
     elif args.task=="track":
-        track(args.folder,args.episode,args.robot_xy,args.robot_yaw)
+        track(args.folder,args.episode,args.episode_id,args.robot_xy,args.robot_yaw)
     else:
         preview(args.folder)
 

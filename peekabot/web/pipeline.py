@@ -77,8 +77,6 @@ class RealPipelineRuntime:
             self.verifier = IdentityVerifier(identity, backend)
             self.detector = YoloDetector(detector)
             self.tracker = PersonTracker()
-            self.detector.warmup()
-            self.verifier.warmup()
             self.capture = cv2.VideoCapture(
                 config.video_path if config.source == "video" else config.camera
             )
@@ -91,6 +89,17 @@ class RealPipelineRuntime:
                 raise ValueError(
                     "Recorded playback needs valid constant-frame-rate FPS"
                 )
+            height = self.capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
+            width = self.capture.get(cv2.CAP_PROP_FRAME_WIDTH)
+            # Compile the source's letterbox shape before reporting readiness.
+            # Missing capture metadata keeps the detector's ordinary square warmup.
+            frame_shape = (
+                (int(height), int(width))
+                if all(1 <= dimension <= 8192 for dimension in (height, width))
+                else None
+            )
+            self.detector.warmup(frame_shape)
+            self.verifier.warmup()
             self.metadata = dict(
                 detector_config_id=self.detector.config_id,
                 detector_versions=dict(self.detector.runtime_versions),

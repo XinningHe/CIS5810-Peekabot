@@ -4,6 +4,7 @@ import math
 
 def frame_evidence(frame, accepted, target_uid, *, stationary, feet_proxy_enabled,
                    motion_ns, source_kind):
+    """Serialize fresh identity evidence and label any usable bounding-box proxy."""
     width, height = frame.rgb.shape[1], frame.rgb.shape[0]
     result = dict(contract="atlas-frame/1", source_id=frame.source_id,
                   source_kind=source_kind, target_uid=target_uid,

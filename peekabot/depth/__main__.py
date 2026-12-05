@@ -206,7 +206,7 @@ def main():
     c.add_argument("--selections", required=True)
     c.add_argument("--source", default=".depth-models/source")
     c.add_argument("--checkpoint", default=".depth-models/" + WEIGHT_NAME)
-    c.add_argument("--device", choices=["cpu", "mps", "cuda"], default="cpu")
+    c.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="cpu")
     c.add_argument("--input-size", type=int, default=518)
     c.add_argument("--camera")
     c.add_argument("--camera-key", required=True)

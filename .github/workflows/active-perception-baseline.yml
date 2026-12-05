@@ -29,7 +29,9 @@ jobs:
           # Torchreid's pinned source requires tb-nightly. Avoid installing
           # stable tensorboard (from the identity extra) alongside it, since
           # both distributions own the tensorboard Python namespace.
-          python -m pip install -c "$RUNNER_TEMP/peekabot-constraints.txt" 'numpy==1.26.4' 'Cython>=3,<4' 'scipy>=1.11,<2' 'h5py>=3,<4' 'yacs>=0.1.8,<1' 'gdown>=5,<7' -e '.[video,web,test,depth,yolo]'
+          # Torchreid imports TensorBoard while generating package metadata,
+          # before pip can resolve Torchreid's declared dependencies.
+          python -m pip install -c "$RUNNER_TEMP/peekabot-constraints.txt" 'numpy==1.26.4' 'Cython>=3,<4' 'scipy>=1.11,<2' 'h5py>=3,<4' 'yacs>=0.1.8,<1' 'gdown>=5,<7' 'tb-nightly==2.21.0a20251023' -e '.[video,web,test,depth,yolo]'
           # Resolve ALL upstream dependencies, not just the previously assumed subset.
           python -m pip install -c "$RUNNER_TEMP/peekabot-constraints.txt" --no-build-isolation 'git+https://github.com/KaiyangZhou/deep-person-reid.git@f8cd150fdf77e8d9e1ed143b7f308c2c609ded50'
           python -m pip check

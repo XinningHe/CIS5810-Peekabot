@@ -1,6 +1,7 @@
 "use strict";
 const el=id=>document.getElementById(id);
 let state={}, cloud=null, cloudKey="", requestedCloud="", pending=false, localError="", az=.7, elev=.6, zoom=1, drag=null;
+let requestVersion=0, savedKey="", shownRun=null, previewKey="";
 const stages=[["calibrate","Intrinsics"],["scan","Scan room"],["reconstruct","Reconstruct"],["align","Metric validation"],["localize","Localize"],["track","Track"],["plan","Plan recovery"]];
 for (let i=0;i<9;i++){
   const tr=document.createElement("tr"), td=document.createElement("td");
@@ -12,10 +13,21 @@ for (let i=0;i<9;i++){
   }
   el("survey").append(tr);
   const tag=document.createElement("div"), img=document.createElement("img"), label=document.createElement("div");
-  tag.className="tag";img.src="/api/v1/atlas/tag/"+i+".png";img.alt="ArUco marker "+i;label.textContent="ID "+i;
+  tag.className="tag";img.dataset.src="/api/v1/atlas/tag/"+i+".png";img.alt="ArUco marker "+i;label.textContent="ID "+i;
   tag.append(img,label);el("tags").append(tag);
 }
-el("print").onclick=()=>window.print();
+el("print").onclick=async()=>{
+  try{
+    await Promise.all(Array.from(el("tags").querySelectorAll("img"),async img=>{
+      if(!img.getAttribute("src"))img.src=img.dataset.src;
+      await img.decode();
+    }));
+    window.print();
+  }catch{
+    localError="Marker images could not load. Check the OpenCV ArUco installation.";
+    el("error").textContent=localError;
+  }
+};
 function num(id){
   const s=el(id).value.trim(), n=Number(s);
   if(!s||!Number.isFinite(n))throw Error("Enter a measured value for "+id);
@@ -24,8 +36,11 @@ function num(id){
 function payload(task){
   if(task==="load"){if(!el("saved").value)throw Error("Select a saved scene");return {task,run:el("saved").value};}
   if(task==="calibrate")return {task,camera:num("camera"),columns:num("columns"),rows:num("rows"),square_m:num("square")};
-  if(task==="scan")return {task,keyframes:num("keyframes"),static_room:el("static").checked};
-  if(task==="reconstruct")return {task,device:el("device").value};
+  if(task==="scan"){
+    if(!el("static").checked)throw Error("Confirm that the room is empty of moving people");
+    return {task,camera:num("camera"),keyframes:num("keyframes"),static_room:true,preview:true};
+  }
+  if(task==="reconstruct")return {task,device:el("device").value,rerun:state.completed?.includes("reconstruct")===true};
   if(task==="align"){
     const markers=Array.from({length:9},(_,id)=>({id,world_xyz_m:["x","y","z"].map(a=>num("tag-"+id+"-"+a))}));
     return {task,survey:{fit:markers.slice(0,6),holdout:markers.slice(6)},
@@ -37,14 +52,19 @@ function payload(task){
   if(task==="proxy")return {task,enabled:el("feet").checked};
   return {task};
 }
+async function sendAction(body){
+  const response=await fetch("/api/v1/atlas/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.detail||"Request rejected");
+  return result;
+}
 async function act(task){
-  if(pending)return;pending=true;localError="";
+  if(pending)return;pending=true;requestVersion++;localError="";
   try{
     const body=payload(task);
     if(task==="new"&&state.run&&!window.confirm("Create a new scene? Existing files are retained, but this session will reset."))return;
-    const r=await fetch("/api/v1/atlas/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    const j=await r.json();if(!r.ok)throw Error(j.detail||"Request rejected");
-    state=j;render();
+    if((task==="scan"||task==="calibrate")&&!state.run){state=await sendAction({task:"new"});render();}
+    state=await sendAction(body);render();
   }catch(e){localError=String(e.message||e);el("error").textContent=localError;}
   finally{pending=false;}
 }
@@ -75,9 +95,15 @@ function drawCloud(){
   }
   const order=pts.map((p,i)=>[project(p),i]).sort((a,b)=>a[0][2]-b[0][2]);
   for(const [q,i] of order){const c=cloud.colors[i];g.fillStyle="rgb("+c.join(",")+")";g.fillRect(q[0],q[1],2,2);}
-  g.fillStyle="#8cceff";for(const p of cloud.cameras||[]){const q=project(p);g.beginPath();g.arc(q[0],q[1],4,0,Math.PI*2);g.fill();}
+  const cameras=(cloud.cameras||[]).map(project);
+  g.strokeStyle="#8cceff";g.lineWidth=1.5;g.beginPath();
+  cameras.forEach(([x,y],index)=>index?g.lineTo(x,y):g.moveTo(x,y));
+  g.stroke();
+  g.fillStyle="#8cceff";for(const [x,y] of cameras){g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fill();}
   const pose=state.pose;
   if(pose){const t=pose.T_WC,q=project([t[0][3],t[1][3],t[2][3]]);g.strokeStyle="#64b5ff";g.lineWidth=3;g.beginPath();g.arc(q[0],q[1],7,0,Math.PI*2);g.stroke();}
+  const robot=state.belief?.simulated_robot;
+  if(robot){const q=project([...robot.xy,0]);g.fillStyle="#c4a5ff";g.fillRect(q[0]-4,q[1]-4,8,8);}
   const b=state.belief?.belief;if(b){const q=project([b.mean[0],b.mean[1],0]);g.fillStyle=state.belief.status==="OBSERVED"?"#63d9a1":"#ffc46c";g.beginPath();g.arc(q[0],q[1],5,0,Math.PI*2);g.fill();}
 }
 const c=el("cloud");
@@ -95,12 +121,17 @@ function drawMap(){
   for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){const occupancy=grid.occupancy?.[i]?.[j];g.fillStyle=occupancy===2?"#92565b":grid.clear[i][j]?"#3b6356":occupancy===1?"#354f50":"#353d48";g.fillRect(ox+i*r*sc,oy-(j+1)*r*sc,r*sc+.3,r*sc+.3);}
   const pose=state.pose;
   if(pose){const t=pose.T_WC,q=xy(t[0][3],t[1][3]);g.fillStyle="#8cceff";g.beginPath();g.arc(...q,5,0,2*Math.PI);g.fill();g.strokeStyle="#8cceff";g.beginPath();g.moveTo(...q);g.lineTo(q[0]+t[0][2]*18,q[1]-t[1][2]*18);g.stroke();}
-  const out=state.belief,b=out?.belief;
+  const out=state.belief,b=out?.belief,robot=out?.simulated_robot;
+  const trail=out?.observed_filter_trail||[];
+  g.strokeStyle="#63d9a1";g.lineWidth=1.5;g.beginPath();
+  trail.forEach((v,i)=>{const q=xy(...v.xy);if(i)g.lineTo(...q);else g.moveTo(...q);});g.stroke();
   if(b){
-    const trail=out.observed_filter_trail||[];
-    g.strokeStyle="#63d9a1";g.lineWidth=1.5;g.beginPath();
-    trail.forEach((v,i)=>{const q=xy(...v.xy);if(i)g.lineTo(...q);else g.moveTo(...q);});g.stroke();
     const q=xy(b.mean[0],b.mean[1]),col=out.status==="OBSERVED"?"#63d9a1":"#ffc46c";
+    if(out.predicted_trajectory?.length){
+      g.strokeStyle="#ffc46c";g.lineWidth=1.5;g.setLineDash([4,3]);g.beginPath();
+      out.predicted_trajectory.forEach((v,i)=>{const k=xy(...v.xy);if(i)g.lineTo(...k);else g.moveTo(...k);});
+      g.stroke();g.setLineDash([]);
+    }
     g.strokeStyle=col;g.fillStyle=out.status==="OBSERVED"?"#63d9a133":"#ffc46c33";g.lineWidth=2;
     g.beginPath();g.ellipse(q[0],q[1],Math.max(.1,b.ellipse95_m[0]*sc),Math.max(.1,b.ellipse95_m[1]*sc),-b.angle_rad,0,2*Math.PI);g.fill();g.stroke();
     g.fillStyle=col;g.beginPath();g.arc(...q,4,0,2*Math.PI);g.fill();
@@ -108,37 +139,71 @@ function drawMap(){
     const best=out.candidates?.[0];
     if(best){g.strokeStyle="#63d9a1";g.lineWidth=3;g.beginPath();best.path_xy.forEach((p,i)=>{const k=xy(...p);if(i)g.lineTo(...k);else g.moveTo(...k);});g.stroke();const q=xy(...best.xy);g.beginPath();g.arc(...q,7,0,2*Math.PI);g.stroke();g.beginPath();g.moveTo(...q);g.lineTo(q[0]+20*Math.cos(best.yaw_rad),q[1]-20*Math.sin(best.yaw_rad));g.stroke();}
   }
-  g.restore();g.fillStyle="#a8b7c9";g.font="11px system-ui";g.fillText("World XY · metres · simulated plan only",8,13);
+  if(robot){
+    g.strokeStyle="#c4a5ff";g.fillStyle="#c4a5ff";
+    if(robot.path_xy){g.lineWidth=2;g.beginPath();robot.path_xy.forEach((p,i)=>{const k=xy(...p);if(i)g.lineTo(...k);else g.moveTo(...k);});g.stroke();}
+    const q=xy(...robot.xy);
+    g.fillRect(q[0]-4,q[1]-4,8,8);g.lineWidth=2;g.beginPath();g.moveTo(...q);
+    g.lineTo(q[0]+16*Math.cos(robot.yaw_rad),q[1]-16*Math.sin(robot.yaw_rad));g.stroke();
+  }
+  g.restore();g.fillStyle="#a8b7c9";g.font="11px system-ui";g.fillText("World XY · metres",8,13);
 }
 function render(){
   const completed=state.completed||[], busy=!!state.busy, live=["starting","running","stopping"].includes(state.pipeline_status), tracking=busy&&state.stage==="track";
-  const allowed={new:!busy&&!live,load:!busy&&!live,stop:busy,calibrate:!!state.run&&!busy&&!live&&!completed.includes("calibrate"),scan:!busy&&!live&&completed.includes("calibrate")&&!completed.includes("scan"),reconstruct:!busy&&!live&&completed.includes("scan")&&!completed.includes("reconstruct"),align:!busy&&!live&&completed.includes("reconstruct")&&!completed.includes("align"),localize:!busy&&completed.includes("align")&&state.pipeline_status==="running",track:!busy&&state.pose_current,plan:tracking&&state.pose_current,unplan:tracking&&state.pose_current};
-  const selected=el("saved").value;
-  const options=[new Option("Saved scene…",""),...(state.saved||[]).map(s=>new Option(s.run.slice(0,8)+" · "+(s.completed.join(", ")||"empty"),s.run))];
-  el("saved").replaceChildren(...options);
-  el("saved").value=selected;
+  const out=state.belief,b=out?.belief,robot=out?.simulated_robot;
+  const runtime=state.runtime||{}, models=runtime.live?.models;
+  const allowed={new:!busy&&!live,load:!busy&&!live,stop:busy,calibrate:!busy&&!live&&!completed.includes("calibrate"),scan:!busy&&!live&&runtime.atlas?.configured&&!completed.includes("scan"),reconstruct:!busy&&!live&&completed.includes("scan")&&!completed.includes("align"),align:!busy&&!live&&completed.includes("reconstruct")&&!completed.includes("align"),localize:!busy&&completed.includes("calibrate")&&completed.includes("align")&&runtime.live?.frame_current,track:!busy&&state.pose_current,plan:tracking&&state.pose_current,unplan:tracking&&state.pose_current};
+  document.querySelector('[data-action="reconstruct"]').textContent=completed.includes("reconstruct")?"Reconstruct again":"Reconstruct scene";
+  allowed.simulate=allowed.plan&&!!out?.candidates?.length&&!!robot&&robot.state!=="moving";
+  const cameraLocked=busy||completed.includes("calibrate")||completed.includes("scan");
+  if(shownRun!==state.run||cameraLocked){shownRun=state.run;el("camera").value=state.camera??0;}
+  el("camera").disabled=cameraLocked;
+  const saved=state.saved||[], nextSavedKey=JSON.stringify(saved);
+  if(nextSavedKey!==savedKey){
+    const selected=el("saved").value;
+    el("saved").replaceChildren(new Option("Saved scene…",""),...saved.map(s=>new Option(s.run.slice(0,8)+" · "+(s.completed.join(", ")||"empty"),s.run)));
+    if(saved.some(s=>s.run===selected))el("saved").value=selected;
+    savedKey=nextSavedKey;
+  }
   for(const b of document.querySelectorAll("[data-action]"))b.disabled=!allowed[b.dataset.action];
   el("feet").disabled=!(tracking&&state.pose_current);el("feet").checked=!!state.feet_proxy;
   el("steps").replaceChildren(...stages.map(([key,name])=>{const n=document.createElement("span");n.className="step"+(completed.includes(key)?" done":"")+(state.stage===key?" active":"");n.textContent=name;return n;}));
-  el("status").textContent=(state.run?state.run.slice(0,8)+" · ":"")+state.stage+" / "+state.status+" · Camera: "+state.pipeline_status;
-  el("error").textContent=localError||state.error||"";el("log").textContent=state.log||"No job output yet.";
-  el("scan-count").textContent=" Accepted keyframes: "+(state.scan_count||0);
+  el("status").textContent=(state.run?state.run.slice(0,8)+" · ":"")+state.stage+" / "+state.status+" · Camera owner: "+(state.camera_owner||"available");
+  el("runtime").textContent=[runtime.atlas?.configured?"Atlas interpreter configured":runtime.atlas?.detail,
+    runtime.reconstruction?.configured?"MapAnything configured":runtime.reconstruction?.detail,
+    models?`Live models ready · YOLO ${models.detector_device} · OSNet ${models.identity_device}`:`Live pipeline ${state.pipeline_status}`].filter(Boolean).join(" · ");
+  el("error").textContent=localError||state.error||runtime.live?.error||"";el("log").textContent=state.log||"No job output yet.";
+  el("scan-count").textContent=" Accepted keyframes: "+(state.scan_count||0)+(state.stage==="scan"&&busy?" / "+el("keyframes").value:"");
   el("pose").textContent=state.pose_current?JSON.stringify(state.pose?.localization||{},null,2):"Physical pose unavailable / invalidated.";
   const pic=state.stage==="calibrate"&&state.preview?"preview":state.stage==="scan"&&state.scan_count?"scan":null;
-  el("preview").hidden=!pic;if(pic)el("preview").src="/api/v1/atlas/asset/"+pic+"?t="+Date.now();
+  el("preview").hidden=!pic;
+  const nextPreviewKey=pic?`${state.run}:${pic}:${pic==="scan"?state.scan_count:Date.now()}`:"";
+  if(pic&&nextPreviewKey!==previewKey)el("preview").src="/api/v1/atlas/asset/"+pic+"?t="+Date.now();
+  previewKey=nextPreviewKey;
   const key=state.run+":"+completed.includes("reconstruct")+":"+completed.includes("align");
-  if(!state.cloud){cloud=null;cloudKey="";}
+  if(!state.cloud){cloud=null;cloudKey="";requestedCloud="";}
   else if(cloudKey!==key&&requestedCloud!==key){
+    cloud=null;
     requestedCloud=key;fetch("/api/v1/atlas/asset/cloud",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("Cloud unavailable");return r.json();}).then(j=>{if(requestedCloud===key){cloud=j;cloudKey=key;drawCloud();drawMap();}}).catch(e=>{localError=e.message;}).finally(()=>{if(requestedCloud===key)requestedCloud="";});
   }
   el("download").hidden=!completed.includes("align");
   el("cloud-label").textContent=cloud?(cloud.metric?"Metric anchor gate passed":"Unvalidated reconstruction; scale not verified")+" · "+cloud.points.length+" displayed points · Drag to orbit; scroll to zoom.":"No reconstruction yet.";
-  const out=state.belief,b=out?.belief;el("belief-status").textContent=out?.status||"UNKNOWN";el("gap").textContent=b?b.gap_s.toFixed(2)+" s":"—";el("score").textContent=out?.candidates?.length?out.candidates[0].score.toFixed(3):"—";
-  el("belief-info").textContent=out?JSON.stringify({reason:out.reason,mean:b?.mean,observations:b?.observations,candidates:out.candidates?.length,best:out.candidates?.[0],execution:out.plan_execution},null,2):"No fresh world belief.";
+  const reconstruction=cloud?.reconstruction;
+  const confidence=reconstruction?.confidence_p10_p50_p90;
+  el("cloud-details").textContent=reconstruction?[
+    [reconstruction.backend,reconstruction.device].filter(Boolean).join(" on "),
+    Number.isFinite(reconstruction.inference_seconds)?`${reconstruction.inference_seconds.toFixed(1)} s inference`:null,
+    `${(100*reconstruction.valid_fraction).toFixed(1)}% valid pixels`,
+    confidence?`Learned confidence p10 / p50 / p90 ${confidence.map(x=>x.toFixed(2)).join(" / ")}`:null,
+  ].filter(Boolean).join(" · "):"";
+  el("belief-status").textContent=out?.status||"UNKNOWN";el("gap").textContent=b?b.gap_s.toFixed(2)+" s":"—";el("score").textContent=out?.candidates?.length?out.candidates[0].score.toFixed(3):"—";
+  el("robot-status").textContent=robot?.state||"—";
+  el("belief-info").textContent=out?JSON.stringify({reason:out.reason,mean:b?.mean,observations:b?.observations,candidates:out.candidates?.length,best:out.candidates?.[0],simulated_robot:robot},null,2):"No fresh world belief.";
   drawCloud();drawMap();
 }
 async function poll(){
-  if(!pending){try{const r=await fetch("/api/v1/atlas/status",{cache:"no-store"});if(!r.ok)throw Error("Status unavailable");state=await r.json();render();}catch(e){el("error").textContent=String(e);}}
+  const version=requestVersion;
+  if(!pending){try{const r=await fetch("/api/v1/atlas/status",{cache:"no-store"});if(!r.ok)throw Error("Status unavailable");const next=await r.json();if(version===requestVersion){state=next;render();}}catch(e){if(version===requestVersion)el("error").textContent=String(e);}}
   setTimeout(poll,350);
 }
 window.addEventListener("resize",()=>{drawCloud();drawMap();});poll();

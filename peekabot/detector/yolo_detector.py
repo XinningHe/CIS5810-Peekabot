@@ -97,18 +97,17 @@ class YoloDetector:
         except ImportError as exc:
             raise DeviceUnavailableError("PyTorch is required by the Ultralytics backend") from exc
         normalized = requested.strip().lower()
+        mps = getattr(torch.backends, "mps", None)
         if normalized == "auto":
-            if torch.cuda.is_available():
-                resolved = "cuda:0"
+            if mps is not None and mps.is_available():
+                resolved = "mps"
             else:
-                mps = getattr(torch.backends, "mps", None)
-                resolved = "mps" if mps is not None and mps.is_available() else "cpu"
+                resolved = "cuda:0" if torch.cuda.is_available() else "cpu"
         else:
             resolved = requested
         if normalized.startswith("cuda") and not torch.cuda.is_available():
             raise DeviceUnavailableError(f"requested device is unavailable: {requested}")
         if normalized == "mps":
-            mps = getattr(torch.backends, "mps", None)
             if mps is None or not mps.is_available():
                 raise DeviceUnavailableError("requested device is unavailable: mps")
         if self._config.detector.half_precision and resolved == "cpu":
@@ -130,13 +129,15 @@ class YoloDetector:
                 f"could not load detector model {self._config.detector.model_id!r}: {type(exc).__name__}"
             ) from exc
 
-    def warmup(self) -> None:
+    def warmup(self, frame_shape: tuple[int, int] | None = None) -> None:
+        """Warm the predictor with the source's (height, width), when known."""
         import numpy as np
 
         with self._lock:
             self._ensure_open()
             size = self._config.detector.input_size
-            frame = np.zeros((size, size, 3), dtype=np.uint8)
+            height, width = frame_shape or (size, size)
+            frame = np.zeros((height, width, 3), dtype=np.uint8)
             for _ in range(self._config.runtime.warmup_frames):
                 list(self._run_predictor(frame))
             self._synchronize()
@@ -242,9 +243,12 @@ class YoloDetector:
             return self._predictor(rgb)
         if self._model is None:
             raise RuntimeError("YOLO model is not loaded")
+        import numpy as np
+
         settings = self._config.detector
         results = self._model.predict(
-            source=rgb,
+            # Ultralytics expects BGR for ndarray inputs and converts to RGB internally.
+            source=np.ascontiguousarray(rgb[..., ::-1]),
             imgsz=settings.input_size,
             conf=settings.confidence_threshold,
             iou=settings.nms_iou_threshold,
@@ -252,7 +256,7 @@ class YoloDetector:
             agnostic_nms=settings.class_agnostic_nms,
             max_det=settings.max_detections,
             device=self._resolved_device,
-            half=settings.half_precision,
+            quantize=16 if settings.half_precision else None,
             verbose=False,
         )
         if len(results) != 1:

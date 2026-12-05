@@ -96,7 +96,7 @@ function renderPipeline(data) {
     identity?.status || (data.target_id && p ? "AWAITING FRAME" : "NOT ENROLLED");
   const pending = identity?.status === "MATCH" && identity.candidate_track_id !== identity.bound_track_id;
   element("identity-reason").textContent = p?.frame_stale ? "No fresh video. The last identity result is not current confirmation." :
-    pending ? `Appearance matches the selected person. Waiting to confirm track ${identity.candidate_track_id}.` :
+    pending ? `Appearance matches the selected person. Tracker rebinding is pending for track ${identity.candidate_track_id}.` :
     identity?.unknown_reason || identity?.error_message || (identity ?
       (identity.rebind_approved ? "New tracker binding approved by the verifier." :
         identity.status === "MATCH" ? `Current appearance matches; tracker binding ID ${identity.bound_track_id} is approved.` : "Appearance does not match the selected gallery.") :

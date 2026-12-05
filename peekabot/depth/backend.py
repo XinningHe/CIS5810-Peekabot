@@ -42,7 +42,8 @@ class MetricBackend:
 
     source must be the pinned clean official Git checkout, not its relative-depth
     package. Checkpoint SHA must match the official pinned Hugging Face artifact.
-    CPU/MPS/CUDA use float32. Unsupported devices fail explicitly. No calibration
+    CPU/MPS/CUDA use float32. Auto selects MPS, CUDA, then CPU. Unsupported devices
+    fail explicitly. No calibration
     or ground truth rescales predictions. Dependencies are loaded lazily.
     """
 
@@ -66,6 +67,11 @@ class MetricBackend:
             or input_size % 14
         ):
             raise ValueError("Input size must be a multiple of 14 in [140,1036]")
+        if device == "auto":
+            if torch.backends.mps.is_available():
+                device = "mps"
+            else:
+                device = "cuda" if torch.cuda.is_available() else "cpu"
         if (
             device not in ("cpu", "mps", "cuda")
             or (device == "mps" and not torch.backends.mps.is_available())
