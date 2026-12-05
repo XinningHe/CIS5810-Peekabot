@@ -35,7 +35,7 @@ Use device Auto/MPS on Apple Silicon; CPU is available for debugging.
 2. Wait for the exact Atlas planning grid. Start the camera.
 3. Place the camera on a traversable cell; set heading, height, tilt and
    horizontal FOV. Confirm the assumed stationary pose.
-4. Enable the feet-visible proxy only with a reliable full-body view. Enroll
+4. Enter the known standing height and enable the required feet-visible proxy only with a reliable full-body view. Atlas checks the projected head against the detected box; no additional pose model is used. Enroll
    one person using the analyzed frame or self-enrollment countdown.
    Spatial tracking arms when all prerequisites are ready.
 5. Occlude the target. Observe the estimated ground-plane belief, uncertainty

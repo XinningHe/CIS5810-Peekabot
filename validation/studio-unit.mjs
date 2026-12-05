@@ -83,7 +83,7 @@ assert.ok(!unsupported.layers.some(l=>l.id==="uncertainty"));
 assert.match(unsupported.detail,/No map-supported target region/);
 
 const {demoPresentation}=await load("recovery.js");
-assert.equal(worldReadiness({...ready,feetProxy:false,targetHeight:184}).ready,true);
+assert.equal(worldReadiness({...ready,feetProxy:false,targetHeight:184}).ready,false);
 assert.equal(worldReadiness({...ready,targetHeight:90}).ready,false);
 const snapshot={view:searchView,frame:7,candidate:newDemo.belief.candidates[0]};
 const noLive=demoPresentation(snapshot,{target:"Observed",layers:[]},false);
@@ -107,3 +107,5 @@ const lost=motionLayers({...motion,observed:false},1.84,101);
 assert.deepEqual(lost.layers.map(l=>l.id),["motion-trail"]);
 assert.ok(!motionLayers(motion,1.84,600000101).layers.some(l=>l.id==="forecast-error"));
 console.log("PASS: live person locator, bounded forecasts, timestamped error and trail gaps");
+
+assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{reason:"no_usable_full_body_box"}}}).message,/full body and feet/);

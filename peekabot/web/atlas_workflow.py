@@ -525,8 +525,8 @@ class AtlasWorkflow:
                 height=body.get("target_height_cm",184)
                 if type(height) not in (int,float) or not math.isfinite(height) or not 120<=height<=230:
                     raise ValueError("Target height must be 120–230 cm")
-                if type(body.get("feet_proxy")) is not bool:
-                    raise ValueError("Specify whether complete-box feet proxy is enabled")
+                if body.get("feet_proxy") is not True:
+                    raise ValueError("Enable the complete-box feet proxy for estimated spatial tracking")
                 state = self.live.snapshot()
                 p = state.get("pipeline", {})
                 if (body.get("run_id") != p.get("run_id") or body.get("epoch") != state.get("epoch")

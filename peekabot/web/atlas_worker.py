@@ -12,11 +12,18 @@ import uuid
 import numpy as np
 
 
+def json_scalar(value):
+    """Convert NumPy numeric scalars only; reject unexpected arrays/objects."""
+    if isinstance(value, (np.integer, np.floating, np.bool_)):
+        return value.item()
+    raise TypeError(f"Unsupported Atlas JSON value: {type(value).__name__}")
+
+
 def write_json(path, value):
     """Publish a complete JSON file in place for concurrent readers."""
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, allow_nan=False, indent=2))
+    tmp.write_text(json.dumps(value, allow_nan=False, default=json_scalar, indent=2))
     tmp.replace(path)
 
 
@@ -346,7 +353,7 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                 if estimated:
                     out["debug"]["published_candidates"]=len(candidates)
                     out["debug"]["capture_to_publish_ms"]=(time.perf_counter_ns()-out["time_ns"])/1e6
-                record.write(json.dumps(out,allow_nan=False,separators=(",",":"))+"\n")
+                record.write(json.dumps(out,allow_nan=False,default=json_scalar,separators=(",",":"))+"\n")
                 record.flush()
                 # Full candidate evaluations and input evidence are disk-only.
                 if estimated:
