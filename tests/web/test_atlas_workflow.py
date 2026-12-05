@@ -264,3 +264,20 @@ def test_reconstruction_view_budget_is_forwarded_without_rescan(tmp_path, monkey
     assert workflow.completed=={"scan"}
     workflow.action({"task":"reconstruct"})
     assert "--max-views" not in launched[-1][1][0]
+
+
+def test_estimated_pose_stays_bound_through_temporary_stale_frame(tmp_path):
+    from peekabot.web.atlas_workflow import AtlasWorkflow
+    class Fake:
+        def __init__(self):
+            self.p = dict(status="running",run_id="r",atlas_pose_generation=1,stationary=True,frame_stale=True)
+        def snapshot(self):
+            return {"pipeline":self.p}
+    live=Fake()
+    w=AtlasWorkflow(live,tmp_path)
+    w.completed={"import_scene","localize"}
+    w.pose_run,w.pose_generation="r",1
+    assert not w._current_pose()
+    assert w._tracking_pose_bound()
+    live.p["stationary"]=False
+    assert not w._tracking_pose_bound()

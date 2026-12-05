@@ -102,15 +102,22 @@ class AtlasWorkflow:
                            "error": pipeline.get("error")}
         return runtime
 
-    def _current_pose(self):
-        """Check whether the pose still refers to the active stationary webcam."""
-        if self.pose_run is None or "localize" not in self.completed:
-            return False
-        p=self.live.snapshot().get("pipeline",{})
-        return (p.get("status")=="running" and not p.get("frame_stale")
-                and p.get("run_id")==self.pose_run
+    def _pose_binding_current(self, p):
+        """A stale image alone does not imply the operator moved the camera."""
+        return (self.pose_run is not None and "localize" in self.completed
+                and p.get("status")=="running" and p.get("run_id")==self.pose_run
                 and p.get("atlas_pose_generation")==self.pose_generation
                 and p.get("stationary") is True)
+
+    def _current_pose(self):
+        """Only publish a live pose alongside fresh current-run evidence."""
+        p=self.live.snapshot().get("pipeline",{})
+        return self._pose_binding_current(p) and not p.get("frame_stale")
+
+    def _tracking_pose_bound(self):
+        if "import_scene" in self.completed:
+            return self._pose_binding_current(self.live.snapshot().get("pipeline",{}))
+        return self._current_pose()
 
     def saved_scenes(self):
         """List recent saved sessions that the browser is allowed to load."""
@@ -245,7 +252,7 @@ class AtlasWorkflow:
                         while proc.poll() is None:
                             time.sleep(.2)
                             with self.lock:
-                                if self.cancel or (stage=="track" and not self._current_pose()):
+                                if self.cancel or (stage=="track" and not self._tracking_pose_bound()):
                                     self.cancel=True
                                     proc.terminate()
                                     break
@@ -485,6 +492,11 @@ class AtlasWorkflow:
                     pose = build_demo_pose(map_id=cloud["map_id"],run_id=run,
                         image_size=p["image_size"],placement=body["placement"],
                         origin=v["origin"],shape=v["state"].shape,resolution=float(v["resolution"]))
+                grid = cloud["planning_grid"]
+                ix,iy = (math.floor((pose["placement"][k]-grid["origin"][i])/grid["resolution"])
+                         for i,k in enumerate(("x","y")))
+                if not (0<=ix<grid["shape"][0] and 0<=iy<grid["shape"][1] and grid["rows"][ix][iy]=="3"):
+                    raise ValueError("Place the camera on a traversable planning cell")
                 interpreter=self._interpreter("atlas")
                 self.pose_run,self.pose_generation=run,generation
                 self._json("pose.json",pose)
