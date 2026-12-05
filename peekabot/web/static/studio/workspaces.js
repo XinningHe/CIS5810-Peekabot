@@ -12,7 +12,7 @@ export const observe={
  id:"observe",label:"Camera",
  render(ctx){
   const {store,el,api}=ctx,s=store.state,occupied=["starting","running","stopping"].includes(s.pipeline_status);
-  return {actions:occupied?[{label:"Stop camera",stop:true,enabled:store.online&&!store.pending&&s.pipeline_status!=="stopping",run:()=>store.run(async()=>{const p=await api.state();if(!p.pipeline?.run_id)throw Error("No active camera");await api.pipeline("stop",{epoch:p.epoch,run_id:p.pipeline.run_id});return api.status();})}]:[{label:"Start camera",primary:!!store.cloud,enabled:store.online&&!store.pending&&!s.busy,run:()=>store.run(async()=>{const p=await api.state();await api.pipeline("start",{epoch:p.epoch,source:"webcam",camera:ctx.number("camera",0,20),device:el("device").value,stationary:!!ctx.placement?.confirmed,independent_preview:true});return api.status();})}]};
+  return {actions:occupied?[{label:"Stop camera",stop:true,enabled:store.online&&!store.pending&&s.pipeline_status!=="stopping",run:()=>store.run(async()=>{const p=await api.state();if(!p.pipeline?.run_id)throw Error("No active camera");await api.pipeline("stop",{epoch:p.epoch,run_id:p.pipeline.run_id});return api.status();})}]:[{label:ctx.placement?.confirmed?"Start demo":"Preview camera",primary:!!ctx.placement?.confirmed,enabled:store.online&&!store.pending&&!s.busy,run:ctx.startCamera}]};
  }
 };
 // Register localization and recovery feature modules here once their backend

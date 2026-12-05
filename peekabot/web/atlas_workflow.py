@@ -525,8 +525,8 @@ class AtlasWorkflow:
                 height=body.get("target_height_cm",184)
                 if type(height) not in (int,float) or not math.isfinite(height) or not 120<=height<=230:
                     raise ValueError("Target height must be 120–230 cm")
-                if body.get("feet_proxy") is not True:
-                    raise ValueError("Enable the complete-box feet proxy for estimated spatial tracking")
+                if type(body.get("feet_proxy",True)) is not bool:
+                    raise ValueError("Invalid optional full-box measurement setting")
                 state = self.live.snapshot()
                 p = state.get("pipeline", {})
                 if (body.get("run_id") != p.get("run_id") or body.get("epoch") != state.get("epoch")
@@ -553,6 +553,10 @@ class AtlasWorkflow:
                 if not (0<=ix<grid["shape"][0] and 0<=iy<grid["shape"][1]):
                     raise ValueError("Place the camera inside the map")
                 pose["target_height_m"]=height/100
+                width=body.get("target_width_cm",45)
+                if type(width) not in (int,float) or not math.isfinite(width) or not 25<=width<=80:
+                    raise ValueError("Target apparent width must be 25–80 cm")
+                pose["target_width_m"]=width/100
                 walk=body.get("walking_start_xy")
                 if walk is None:
                     walk=[pose["placement"]["x"],pose["placement"]["y"]]
@@ -572,7 +576,7 @@ class AtlasWorkflow:
                 self._json("plan.json",dict(live_run=run,revision=str(uuid4()),
                     robot_xy=walk,
                     robot_yaw=math.radians(pose["placement"]["yaw_deg"])))
-                self.live.atlas_set_proxy(run,generation,body["feet_proxy"],height_assisted=True)
+                self.live.atlas_set_proxy(run,generation,body.get("feet_proxy",True),height_assisted=False)
                 self._launch("track",[[interpreter,self.worker,"track",str(self.folder),
                     "--episode",str(self.live.log.path.resolve()),"--episode-id",self.live.log.episode_id]])
                 return self.status()

@@ -119,18 +119,21 @@ export function worldReadiness({online,pending,status,cloud,placement,pipeline,f
   if(status.belief?.status==="OBSERVED")return {ready:false,message:"Spatial tracking ready · walk behind obstacle"};
   if(status.belief?.status==="PREDICTED")return {ready:false,message:"Target lost · estimating search region"};
   const reason=status.belief?.reason;
-  if(reason==="no_usable_full_body_box"||reason==="no_usable_height_landmark")return {ready:false,message:"Show full body and feet · check target height and camera placement"};
+  if(["no_usable_box_projection","no_usable_full_body_box","no_usable_height_landmark"].includes(reason))return {ready:false,message:"Waiting for usable box geometry · keep both sides of your body in view"};
   if(reason==="footpoint_proxy_not_enabled_or_clipped")return {ready:false,message:"Stand back · full body and feet must be visible"};
   if(reason&&reason!=="no_identity_observation")return {ready:false,message:"Waiting for ground observation: "+reason};
-  return {ready:false,message:"Waiting for verified full-body box"};
+  return {ready:false,message:"Waiting for verified person measurement"};
  }
  if(status?.busy)return {ready:false,message:"Preparing spatial tracking…"};
  if(!placement?.confirmed)return {ready:false,message:"Place and confirm fixed camera pose"};
  if(pipeline?.status!=="running")return {ready:false,message:"Start camera"};
  if(!pipeline.stationary)return {ready:false,message:"Confirm camera is stationary"};
  if(targetHeight!==undefined){if(!Number.isFinite(targetHeight)||targetHeight<120||targetHeight>230)return {ready:false,message:"Enter target height 120–230 cm"};}
- if(!feetProxy)return {ready:false,message:"Enable full-body ground proxy"};
- if(!pipeline.reference_token)return {ready:false,message:"Enroll yourself or select a target"};
+ if(targetHeight===undefined&&!feetProxy)return {ready:false,message:"Enable full-body ground proxy"};
+ if(!pipeline.reference_token)return {ready:false,message:"Stand alone in view · automatic enrollment"};
  if(!pipeline.frame_token||pipeline.frame_stale)return {ready:false,message:"Waiting for fresh analyzed frame"};
  return {ready:true,message:"Ready to start spatial tracking"};
 }
+
+/** One automatic enrollment attempt per run. */
+export function shouldAutoEnroll({pipeline,confirmed,armed,attemptedRun,pending,busy}){return !!(confirmed&&armed&&!pending&&!busy&&pipeline?.status==="running"&&pipeline.run_id&&!pipeline.reference_token&&pipeline.run_id!==attemptedRun);}

@@ -83,7 +83,7 @@ assert.ok(!unsupported.layers.some(l=>l.id==="uncertainty"));
 assert.match(unsupported.detail,/No map-supported target region/);
 
 const {demoPresentation}=await load("recovery.js");
-assert.equal(worldReadiness({...ready,feetProxy:false,targetHeight:184}).ready,false);
+assert.equal(worldReadiness({...ready,feetProxy:false,targetHeight:184}).ready,true);
 assert.equal(worldReadiness({...ready,targetHeight:90}).ready,false);
 const snapshot={view:searchView,frame:7,candidate:newDemo.belief.candidates[0]};
 const noLive=demoPresentation(snapshot,{target:"Observed",layers:[]},false);
@@ -108,7 +108,7 @@ assert.deepEqual(lost.layers.map(l=>l.id),["motion-trail"]);
 assert.ok(!motionLayers(motion,1.84,600000101).layers.some(l=>l.id==="forecast-error"));
 console.log("PASS: live person locator, bounded forecasts, timestamped error and trail gaps");
 
-assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{reason:"no_usable_full_body_box"}}}).message,/full body and feet/);
+assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{reason:"no_usable_full_body_box"}}}).message,/box geometry/);
 
 const {ExperimentRecorder}=await load("session.js");
 const fakeNodes=new Map(),fakeEl=id=>{if(!fakeNodes.has(id))fakeNodes.set(id,{disabled:false,textContent:"",children:[],append(a){this.children.push(a)},replaceChildren(){this.children=[]}});return fakeNodes.get(id)};
@@ -139,3 +139,12 @@ recording.stop();
 assert.equal(saved.length,3);
 assert.equal(recording.urls.length,3);
 console.log("PASS: automatic recording lifecycle, disconnect, manual pause, and retained downloads");
+
+const {shouldAutoEnroll}=await load("session.js");
+const autoArgs={pipeline:{status:"running",run_id:"r"},confirmed:true,armed:true,pending:false,busy:false,attemptedRun:null};
+assert.equal(shouldAutoEnroll(autoArgs),true);
+assert.equal(shouldAutoEnroll({...autoArgs,attemptedRun:"r"}),false);
+assert.equal(shouldAutoEnroll({...autoArgs,pipeline:{...autoArgs.pipeline,reference_token:"ref"}}),false);
+assert.equal(shouldAutoEnroll({...autoArgs,confirmed:false}),false);
+assert.equal(shouldAutoEnroll({...autoArgs,pending:true}),false);
+console.log("PASS: automatic enrollment once per confirmed camera run");
