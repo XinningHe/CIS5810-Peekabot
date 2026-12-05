@@ -1,4 +1,5 @@
 import {voxelOutline} from "./pose.js";
+import {motionLayers} from "./motion.js";
 /** Read-only adapter for the stabilized, server-validated world-belief contract.
  * Never infer a metric pose, a forecast, or a path from display geometry.
  */
@@ -44,9 +45,11 @@ export function recoveryView(s,cloud,online){
     for(let i=1;i<pts.length;i++){p.push(pts[i-1][0],pts[i-1][1],.02,pts[i][0],pts[i][1],.02);c.push(...col,...col);}
     if(p.length)result.layers.push({id,positions:new Float32Array(p),colors:new Float32Array(c)});
   };
-  layer("observed-trail",(b.observed_filter_trail||[]).map(p=>p.xy),[.88,.9,.91]);
+  const movement=motionLayers(b.motion_diagnostics,s.pose?.target_height_m,b.time_ns);
+  result.layers.push(...movement.layers);result.motionDetail=movement.detail;
+  if(!b.motion_diagnostics)layer("observed-trail",(b.observed_filter_trail||[]).map(p=>p.xy),[.88,.9,.91]);
   const marker=estimated&&b.status==="PREDICTED"&&b.search_policy==="map_conditioned"?b.search_region?.peak_xy:b.belief.mean;
-  if(finiteXY(marker)){const [x,y]=marker;layer("target-marker",[[x-.09,y],[x+.09,y],[x,y],[x,y-.09],[x,y+.09]],b.status==="OBSERVED"?[.88,.9,.91]:[.83,.70,.49]);}
+  if(finiteXY(marker)&&!(b.status==="OBSERVED"&&movement.layers.some(l=>l.id==="person-locator"))){const [x,y]=marker;layer("target-marker",[[x-.09,y],[x+.09,y],[x,y],[x,y-.09],[x,y+.09]],b.status==="OBSERVED"?[.88,.9,.91]:[.83,.70,.49]);}
   if(b.status==="PREDICTED"){
     const v=b.belief,m=v.mean,r=v.ellipse95_m,a=v.angle_rad;
     if(estimated&&b.search_policy==="map_conditioned"&&!result.region)result.detail="No map-supported target region · "+result.detail;
@@ -69,7 +72,7 @@ export function recoveryView(s,cloud,online){
   return result;
 }
 export function renderRecovery(scene,view){
-  const ids=["search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","occluding-voxel","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
+  const ids=["motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","occluding-voxel","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
   for(const id of ids){const l=view.layers.find(x=>x.id===id);if(l)scene.setLayer(id,l);else scene.removeLayer(id);}
 }
 
@@ -78,7 +81,7 @@ export function demoPresentation(pinned,live,showLive){
  if(!pinned)return live;
  const layers=[...pinned.view.layers];
  if(showLive){
-   for(const l of live.layers.filter(x=>["search-region","uncertainty","target-marker","observed-trail","forecast"].includes(x.id))){
+   for(const l of live.layers.filter(x=>["search-region","uncertainty","target-marker","observed-trail","forecast","motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error"].includes(x.id))){
      const colors=new Float32Array(l.colors.length);
      for(let i=0;i<colors.length;i+=3)colors.set([.40,.80,.69],i);
      const positions=new Float32Array(l.positions);

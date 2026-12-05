@@ -221,6 +221,10 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
         if display.get("grid_id") != runtime.planning_grid_id:
             raise ValueError("Planning grid changed; rebuild the displayed map")
     trail=deque(maxlen=120)
+    motion_diagnostics=None
+    if estimated:
+        from atlas.perception.motion_diagnostics import MotionDiagnostics
+        motion_diagnostics=MotionDiagnostics()
     last_uid=None
     checkpoint_path = folder/"world-checkpoint.json"
     if not estimated and checkpoint_path.is_file():
@@ -245,8 +249,8 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
         import hashlib
         import sys
         import platform
-        from atlas.perception import demo_search, evidence_runtime, planner, grid, belief, geometry, demo_landmarks
-        modules=(demo_search,evidence_runtime,planner,grid,belief,geometry,demo_landmarks)
+        from atlas.perception import demo_search, evidence_runtime, planner, grid, belief, geometry, demo_landmarks, motion_diagnostics as motion_module
+        modules=(demo_search,evidence_runtime,planner,grid,belief,geometry,demo_landmarks,motion_module)
         fingerprints={m.__name__:hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in modules}
         fingerprints["peekabot.atlas_worker"]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         write_json(folder/("trial-"+trial_id+".json"),dict(schema="peekabot-trial/1",
@@ -337,6 +341,8 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                 out["simulated_robot"] = simulated_robot
                 out["robot_settings_revision"] = settings.get("revision")
                 out["observed_filter_trail"]=list(trail)
+                if motion_diagnostics is not None:
+                    out["motion_diagnostics"]=motion_diagnostics.update(out,runtime.belief,runtime.filter)
                 if estimated:
                     out["debug"]["published_candidates"]=len(candidates)
                     out["debug"]["capture_to_publish_ms"]=(time.perf_counter_ns()-out["time_ns"])/1e6

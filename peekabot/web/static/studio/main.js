@@ -125,6 +125,7 @@ function render(){
   el("recovery-detail").textContent=(review&&lastEstimate&&!pinned?"Historical · ":"")+(shown.detail||"");
   if(pinned)el("recovery").textContent="Proposal pinned · snapshot";
   if(!pinned&&s.belief?.status==="OBSERVED"&&s.belief.ground_measurement?.method)el("recovery-detail").textContent="Observed via "+s.belief.ground_measurement.method.replaceAll("_"," ");
+  el("motion-detail").textContent=spatial.motionDetail||"";el("motion-key").hidden=!spatial.motionDetail&&!shown.layers.some(l=>l.id==="motion-trail");
   const blocker=shown.layers.find(l=>l.id==="occluding-voxel");if(blocker&&c)sourceScene.setLayer("occluding-voxel",blocker);else sourceScene.removeLayer("occluding-voxel");
   el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!(pinned?.candidate||lastEstimate?.candidate)||s.busy||latest?.pipeline?.stationary!==false;
   if(mapReady){let a=el("map-link");if(!a){a=document.createElement("a");a.id="map-link";a.textContent="Source preview + planning grid JSON";a.download="peekabot-map.json";el("episode-container").append(a);}a.href="/api/v1/atlas/asset/cloud";a.hidden=false;}else if(el("map-link"))el("map-link").hidden=true;
@@ -145,4 +146,4 @@ el("live").onclick=event=>{
   const selection=evidence.selection(event);if(!selection)return;
   enroll(selection);
 };
-store.subscribe(render);render();(async function poll(){await store.poll();setTimeout(poll,600);})();window.addEventListener("pagehide",()=>{evidence.reset();recorder.stop("Page closed");});window.addEventListener("beforeunload",e=>{if(recorder.active||recorder.pending){e.preventDefault();e.returnValue="";}});
+store.subscribe(render);render();(async function poll(){await store.poll();setTimeout(poll,store.state.busy&&store.state.stage==="track"?250:600);})();window.addEventListener("pagehide",()=>{evidence.reset();recorder.stop("Page closed");});window.addEventListener("beforeunload",e=>{if(recorder.active||recorder.pending){e.preventDefault();e.returnValue="";}});

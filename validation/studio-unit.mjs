@@ -94,3 +94,16 @@ assert.ok(liveView.layers.some(l=>l.id==="live-search-region"));
 assert.ok(!liveView.layers.some(l=>l.id==="live-candidate-heading"));
 assert.match(liveView.detail,/Pinned at frame 7/);
 console.log("PASS: target height readiness and independently pinned/live display");
+
+const {motionLayers}=await load("motion.js");
+const motion={schema:"atlas-motion-diagnostics/1",observed:true,position_xy:[.1,.3],measurement_xy:[.2,.3],velocity_xy:[1,0],speed_m_s:1,forecasts:[{xy:[.6,.3],horizon_s:.5},{xy:[1.1,.3],horizon_s:1},{xy:[1.6,.3],horizon_s:1.5}],trail_segments:[[{xy:[0,.3]},{xy:[.1,.3]}],[{xy:[.3,.3]}]],latest_comparison:{xy:[.25,.3],observation_xy:[.2,.3],observation_ns:100},metrics:{"1.0":{mean_error_m:.12,samples:4}}};
+const ml=motionLayers(motion,1.84,101);
+assert.ok(ml.layers.some(l=>l.id==="person-locator"));
+assert.ok(ml.layers.some(l=>l.id==="motion-forecast"));
+assert.ok(ml.layers.some(l=>l.id==="forecast-error"));
+assert.equal(ml.layers.find(l=>l.id==="motion-trail").positions.length,6);
+assert.match(ml.detail,/0.12 m/);
+const lost=motionLayers({...motion,observed:false},1.84,101);
+assert.deepEqual(lost.layers.map(l=>l.id),["motion-trail"]);
+assert.ok(!motionLayers(motion,1.84,600000101).layers.some(l=>l.id==="forecast-error"));
+console.log("PASS: live person locator, bounded forecasts, timestamped error and trail gaps");
