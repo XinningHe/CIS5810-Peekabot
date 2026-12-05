@@ -73,18 +73,42 @@ Motion coordinates use original-image pixels, top-left origin, x right/y down;
 velocity uses px/s. The metadata includes `coordinate_frame`, `units`, `origin`,
 `axes`, `source_id`, `image_size`, `motion_t_ns`, `stationary`, and `value`.
 `value` is null or contains `center`, `velocity_px_s`, `seconds_missing`, and
-`search_radius_px`. Additive fields are `policy`, `reason`, `sample_count`,
-`sample_span_s`, observed `trail` (frame ID, timestamp, center), and `forecasts`
-(offset seconds, center, heuristic radius). Missing time plus future offset must
-be <=1.5 seconds. `baseline` retains the 0.5-second consecutive-frame fit;
-`gap_tolerant` uses a 1-second window and <=0.3-second timestamp gaps. Both need
-three samples spanning 0.05 seconds for velocity; otherwise they hold position.
-Rebinding clears motion history. Image predictions never alter supplied metric scene fields.
+`search_radius_px`. Additive fields: `policy`, `reason`, `sample_count`,
+`sample_span_s`, `trail` (observed centers/timestamps), and `forecasts` (offset,
+center, heuristic radius). Future offsets plus missing time must be <=1.5 s.
+Image predictions never alter supplied metric scene fields.
 
-Identity confirmation and accepted motion input are separate gates: MATCH can
-confirm identity while new-ID rebinding is pending; motion history updates
-only when the candidate is on the approved binding. Source changes and duplicate
-frames are rejected. Unavailable inference ticks the watchdog; missing,
+### Iteration 3 floor APIs (browser session)
+
+`FloorCalibration(points, image_size, camera_origin)` fits a planar mapping from
+4–32 measured `[u,v,x_m,y_m]` rows. `project(pixel)` returns metres only inside
+the measured convex footprint; otherwise None. `describe()` includes a UUID,
+image/floor hulls, supplied camera ground origin and fit RMS. RMS describes
+training consistency, not held-out accuracy. Collinear/duplicate, unstable,
+horizon-crossing or inconsistent correspondences are rejected.
+
+`SpatialSession` starts unavailable. Its browser wrapper exposes:
+
+| POST route (all include run_id + epoch) | Additional JSON fields | Behavior |
+| --- | --- | --- |
+| `/api/v1/pipeline/floor` | `points`, `image_size: [width,height]`, `camera_origin: [x_m,y_m]` | Fresh stationary frame required; replace calibration, clear obstacle/history/assumptions |
+| `/api/v1/pipeline/obstacle` | current `calibration_id`, `pixels` (1–2 pairs), unique `measurement_id` | Manual floor-contact range and optional base width; no tape truth input |
+| `/api/v1/pipeline/spatial-assumptions` | strict `feet_visible`, `assume_behind` booleans | Enable approximate bbox-bottom proxy and optional conditional shadow intersection |
+
+`pipeline.spatial` carries `available`, `reason`, `calibration`, `obstacle`,
+`feet_proxy_enabled`, `behind_assumption`, nullable `person_proxy_m`,
+`possible_region_m` and `conditional_occlusion`. Region uncertainty is heuristic,
+not a calibrated probability. Conditional output contains `consistent` (null
+when geometry is unavailable), `minimum_range_m`, `region_m` and the explicit
+assumption. It does not establish hidden-person occupancy. Camera/source/size
+changes, restart or supplied pose/arrival invalidate calibration. No floor result
+feeds identity, supervisor decisions or supplied planner target. Native baseline
+recording remains pixel-only; browser `scene_measurement` logs use offline,
+independent `scene-score` labels. See [ITERATIONS.md](ITERATIONS.md).
+
+Supervisor confirmation and motion history both require a MATCH on the approved
+tracker binding. A pending match remains visible as appearance evidence. Source
+changes and duplicate frames are rejected. Unavailable inference ticks the watchdog; missing,
 mismatched, or ambiguous target evidence is unconfirmed.
 
 The browser pipeline APIs are implemented by `peekabot.web.pipeline.PipelineSession`
@@ -176,3 +200,12 @@ Candidate rejection reasons: occupied_or_outside, occluded, unreachable, over_bu
 | examples/run_recovery_tracking_webcam.py | --url, --camera, --scene, --detector-config → local video + REST evidence/map updates |
 
 Browser select/reset/apply/map/ack handlers translate operator intent into the REST inputs above. The built-in occlusion shortcut supplies (2,0.5) for the default map only. For custom maps use measured click coordinates. JavaScript does not run inference; the server-owned worker does. Polling never adds evidence. The native webcam client resets the shared session on startup; use one acquisition client at a time.
+
+## Local monocular metric-depth APIs
+
+The optional `peekabot.depth` package and `/api/v1/pipeline/depth*` routes operate
+independently of person enrollment, floor calibration and the motion predictor.
+See [surface-distance contracts, requests, examples and error semantics](DEPTH.md#rest-contract).
+The generated reference includes Camera/Frame/DepthResult, SurfaceMeasurement,
+backend, worker and scorer signatures. Surface range requires matching intrinsics;
+forward Z alone is not ray range. No depth result updates the supplied planner.

@@ -27,6 +27,7 @@ identity = [
   "gdown>=5,<7",
   "tensorboard>=2.14,<3",
 ]
+depth = ["numpy>=1.24,<2", "torch>=2.2,<3", "torchvision>=0.17,<1", "opencv-python>=4.8,<4.12"]
 video = ["opencv-python>=4.8,<5"]
 web = ["fastapi==0.141.1", "uvicorn==0.52.1"]
 test = ["pytest>=8,<9", "fastapi==0.141.1", "httpx==0.28.1"]

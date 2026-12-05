@@ -43,11 +43,11 @@ the example's supplied world target, not the moving person's pixel prediction.
 
 | Display | Meaning |
 | --- | --- |
-| Green person boxes | Current tracker observations |
-| Gold box | Approved tracker binding; color alone is not fresh identity confirmation |
+| Green person boxes | Current tracker observations with temporary track numbers |
+| Gold box | Current match on the selected person's approved tracker binding |
 | Selected-person crop | Enrollment reference, not a new observation |
 | MATCH / MISMATCH / UNKNOWN | Current appearance evidence; inspect the reason and competing scores |
-| Pending rebinding | Appearance matches a new tracker ID, but motion history waits for approved binding |
+| Pending rebinding | Appearance matches a new track. Recovery confirmation and motion history wait for the binding to be approved |
 | Green trail / blue forecast | Accepted observations / constant-velocity future positions |
 | Magenta center/circle | Current pixel estimate and heuristic search region; not a probability interval |
 | STALE FRAME | Video is old; cached prediction and clicking are disabled |
@@ -58,9 +58,17 @@ the example's supplied world target, not the moving person's pixel prediction.
 Similarity scores are not probabilities. System TRACK/MATCH is a decision;
 independent review establishes whether the person is correct.
 
-## Calibrated floor measurements (iteration 3)
+## Visible-surface distance (local metric-depth work)
 
-Switch to `feature/iteration3` for these controls; they are not in iteration 2.
+In **Surface distance**, enable the metric model, choose **Select surface**, then
+click an interior surface point in live video. No target enrollment, stationary
+motion declaration or floor calibration is required. The sampled patch appears on
+its exact source frame. Surface range needs matching intrinsic calibration;
+forward depth can be displayed without it. Stale values disappear. Record attempted
+samples with placement IDs, then export JSONL and label independent tape truth.
+See [depth setup and evaluation](DEPTH.md) for definitions, commands and limitations.
+
+## Calibrated floor measurements (iteration 3)
 
 1. Fix the camera and declare **Camera stationary**. Open **Calibrate and mark an obstacle**.
 2. Collect 4–32 floor points, spread left/right and near/far, with at least four

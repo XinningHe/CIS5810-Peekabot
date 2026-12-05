@@ -4,8 +4,9 @@ Peekabot now includes real OSNet selected-person verification and Colin's
 stationary-camera image-motion predictor alongside the supplied-map recovery
 prototype. Recovery generates an observer path to a revealing view of a
 supplied stationary world target. Image predictions do not update that target:
-pixel-to-world conversion and camera localization are not implemented. No robot
-control is executed.
+camera localization is not implemented. Iteration 3 has a separate calibrated
+floor-contact projection, with metric output unavailable before measured
+calibration. It does not feed the planner. No robot control is executed.
 
 ## Shared browser identity and motion runtime
 
@@ -14,8 +15,8 @@ Python environment. `PipelineSession` owns one background acquisition worker,
 actual models, verifier, controller, motion bridge, and episode log. State and
 JPEGs share immutable frame tokens; HTTP clicks enroll only the exact displayed
 current observed crop. Capture, reference, evidence, predictions and recovery
-map are now shown together. Supplied metric positions are never inferred from
-video. See [browser architecture and lifecycle](BROWSER_UI_INTEGRATION.md).
+map are now shown together. Planner positions stay supplied. A separate manual
+floor view displays calibrated base measurements and conditional regions. See [browser architecture and lifecycle](BROWSER_UI_INTEGRATION.md).
 
 The existing external-evidence/map API remains available when real capture is
 not engaged. Simulation is explicit and cannot inject evidence into an active
@@ -29,8 +30,7 @@ release retained images. The standalone client below is an independent option.
 It runs detector → tracker → identity verification, forwards confirmation to
 the supervisor, and feeds only identity-accepted observations on the approved
 binding into motion history. Predictions are drawn on the original video in
-pixels. Iteration 2 draws observed trails and finite-horizon forecasts; the
-original baseline fit remains selectable. All modules share one episode log; human outcome labels use a separate
+pixels. All modules share one episode log; human outcome labels use a separate
 sidecar that runtime never reads.
 
 The native runtime is separate from the browser REST session below. It does
@@ -76,7 +76,8 @@ flowchart TD
 | `identity/verifier.py` | Original RGB and current observed tracks | MATCH/MISMATCH/UNKNOWN and approved binding | Selected appearance gallery and reacquisition policy |
 | `recovery/identity_bridge.py` | Verifier, external controller, current frames/tracks | Supervisor evidence and accepted observation | Unknown availability handling and binding gate |
 | `recovery/motion_bridge.py` | Accepted centers, timebase, stationary declaration | Pixel-frame prediction metadata | Observation-only history and motion resets |
-| `tracker/motion.py` | Accepted center history and baseline/short-gap policy | Nullable pixel center/velocity/search radius | Bounded stationary-camera extrapolation; no prediction feedback |
+| `tracker/motion.py` | Recent accepted history, selectable baseline/short-gap fit | Nullable image center/velocity/search radius | Short-horizon stationary-camera extrapolation |
+| `recovery/floor.py` | Measured correspondences, camera ground origin, marked base, optional foot proxy | Separate horizontal metric estimates/conditional regions | Source-scoped calibration; never writes planner target |
 | `recovery/video.py` | Webcam/recording, scene, real models, operator input | Native overlay and logged controller guidance | Acquisition, orchestration, cleanup |
 | `recovery/episode.py` | System events and capture context | Shared episode JSONL | Event ordering and correlation; no outcome annotations |
 
@@ -134,3 +135,14 @@ One local operator and one Uvicorn worker share in-memory state. REST writes and
 Core geometry/planning/supervisor use the Python standard library. The repository retains NumPy/PyYAML for detector contracts. FastAPI/Pydantic supply typed REST boundaries, Uvicorn serves ASGI, and vanilla canvas/fetch displays the map. The optional YOLO/OpenCV native client keeps the repository's existing model dependencies. No Astra or paid API is called.
 
 See [API.md](API.md) for every public interface and [API_REFERENCE.md](API_REFERENCE.md) for generated signatures including internal helpers. See [VALIDATION.md](VALIDATION.md) for what actually ran and what remains unverified.
+
+## Local metric-depth path
+
+The existing capture owner also offers owned RGB to an optional depth worker.
+One backend loads the pinned indoor metric model; one pending slot replaces old
+work. Aligned raw axis-Z is sampled only after full-frame inference. Matching
+intrinsics enable ray range; they do not require floor or obstacle truth.
+A separate exact-frame preview and metadata/API/log path expose the result.
+Nothing feeds identity, motion history or the supplied-map planner. Ground truth
+enters only offline scoring. [Depth architecture and workflow](DEPTH.md) documents
+array ownership, locks, generation/freshness guards and the CPU performance limit.

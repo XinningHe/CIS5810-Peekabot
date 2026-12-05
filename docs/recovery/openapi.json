@@ -409,6 +409,117 @@
         }
       }
     },
+    "/api/v1/pipeline/floor": {
+      "post": {
+        "summary": "Pipeline Floor",
+        "description": "Calibrate a fixed floor from measured pairs; no invented metric scale.",
+        "operationId": "pipeline_floor_api_v1_pipeline_floor_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FloorInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/obstacle": {
+      "post": {
+        "summary": "Pipeline Obstacle",
+        "description": "Project manually marked floor contact under the current calibration.",
+        "operationId": "pipeline_obstacle_api_v1_pipeline_obstacle_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObstacleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/spatial-assumptions": {
+      "post": {
+        "summary": "Pipeline Assumptions",
+        "description": "Declare optional floor proxy/occlusion assumptions explicitly.",
+        "operationId": "pipeline_assumptions_api_v1_pipeline_spatial_assumptions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpatialAssumptionsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pipeline/frames/{token}.jpg": {
       "get": {
         "summary": "Pipeline Frame",
@@ -540,6 +651,211 @@
           }
         }
       }
+    },
+    "/api/v1/pipeline/depth": {
+      "post": {
+        "summary": "Configure Depth",
+        "description": "Enable/disable asynchronous metric depth; returns live status or 409.",
+        "operationId": "configure_depth_api_v1_pipeline_depth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepthInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/depth/select": {
+      "post": {
+        "summary": "Select Depth",
+        "description": "Select a fixed raw-screen point on a fresh frame; 409 on stale source.",
+        "operationId": "select_depth_api_v1_pipeline_depth_select_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepthSelectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/depth/record": {
+      "post": {
+        "summary": "Record Depth",
+        "description": "Record attempted sample and artifacts; independent labels stay separate.",
+        "operationId": "record_depth_api_v1_pipeline_depth_record_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepthRecordInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/depth/export": {
+      "get": {
+        "summary": "Export Depth",
+        "description": "Download current run's attempted sample JSONL; raw artifacts stay local.",
+        "operationId": "export_depth_api_v1_pipeline_depth_export_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline/depth/frame.jpg": {
+      "get": {
+        "summary": "Depth Frame",
+        "description": "Exact source image for range metadata; reject old run/frame/selection.",
+        "operationId": "depth_frame_api_v1_pipeline_depth_frame_jpg_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "frame_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Frame Id"
+            }
+          },
+          {
+            "name": "selection_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Selection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -570,6 +886,148 @@
         ],
         "title": "AckInput",
         "description": "Acknowledgment for exactly one route version and waypoint index."
+      },
+      "DepthInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Source",
+            "default": ".depth-models/source"
+          },
+          "checkpoint": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Checkpoint",
+            "default": ".depth-models/depth_anything_v2_metric_hypersim_vits.pth"
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "cpu",
+              "mps",
+              "cuda"
+            ],
+            "title": "Device",
+            "default": "cpu"
+          },
+          "camera_path": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Camera Path",
+            "default": ""
+          },
+          "camera_key": {
+            "type": "string",
+            "maxLength": 256,
+            "title": "Camera Key",
+            "default": ""
+          },
+          "max_age_s": {
+            "type": "number",
+            "maximum": 10.0,
+            "minimum": 0.1,
+            "title": "Max Age S",
+            "default": 2.0
+          },
+          "input_size": {
+            "type": "integer",
+            "maximum": 1036.0,
+            "minimum": 140.0,
+            "title": "Input Size",
+            "default": 518
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "enabled"
+        ],
+        "title": "DepthInput",
+        "description": "Optional full-frame metric model configuration; no truth or floor inputs."
+      },
+      "DepthRecordInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "placement_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Placement Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "placement_id"
+        ],
+        "title": "DepthRecordInput",
+        "description": "Independent placement ID for an attempted sample; no truth accepted."
+      },
+      "DepthSelectionInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "frame_token": {
+            "type": "string",
+            "title": "Frame Token"
+          },
+          "pixel": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Pixel"
+          },
+          "radius": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 1.0,
+            "title": "Radius",
+            "default": 5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "frame_token",
+          "pixel"
+        ],
+        "title": "DepthSelectionInput",
+        "description": "Exact raw displayed-frame point; fixed-screen semantics, not tracking."
       },
       "EnrollmentInput": {
         "properties": {
@@ -635,6 +1093,59 @@
         "title": "EvidenceInput",
         "description": "Explicit upstream identity decision; no image/model score accepted."
       },
+      "FloorInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "points": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "minItems": 4,
+            "title": "Points"
+          },
+          "image_size": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Image Size"
+          },
+          "camera_origin": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Camera Origin"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "points",
+          "image_size",
+          "camera_origin"
+        ],
+        "title": "FloorInput",
+        "description": "Measured floor correspondences; never an expected obstacle distance."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -647,6 +1158,51 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ObstacleInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "calibration_id": {
+            "type": "string",
+            "title": "Calibration Id"
+          },
+          "pixels": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Pixels"
+          },
+          "measurement_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Measurement Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id",
+          "calibration_id",
+          "pixels",
+          "measurement_id"
+        ],
+        "title": "ObstacleInput",
+        "description": "One manual base point or two floor-contact endpoints."
       },
       "PipelineCommandInput": {
         "properties": {
@@ -891,6 +1447,36 @@
         "type": "object",
         "title": "SessionInput",
         "description": "New session configuration; unspecified fields use these defaults."
+      },
+      "SpatialAssumptionsInput": {
+        "properties": {
+          "epoch": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "feet_visible": {
+            "type": "boolean",
+            "title": "Feet Visible",
+            "default": false
+          },
+          "assume_behind": {
+            "type": "boolean",
+            "title": "Assume Behind",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "epoch",
+          "run_id"
+        ],
+        "title": "SpatialAssumptionsInput",
+        "description": "Conditional hypotheses; not ground truth or detector output."
       },
       "StationaryInput": {
         "properties": {

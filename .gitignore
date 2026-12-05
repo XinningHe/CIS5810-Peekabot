@@ -41,3 +41,8 @@ node_modules/
 validation/
 build/
 dist/
+
+# Local monocular-depth model source, weights, calibration and evaluation runs
+.depth-models/
+depth_runs/
+camera_calibrations/

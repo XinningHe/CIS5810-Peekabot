@@ -223,6 +223,150 @@ def EpisodeLog.close(self)
 
 Flush and close the episode stream.
 
+## peekabot/recovery/floor.py
+
+Source-scoped planar measurements; no metric output without measured calibration.
+
+World points are user-measured floor coordinates, not recovered 3D structure.
+The camera ground origin must use that same coordinate frame. Person centers
+are never projected; optional bbox-bottom proxies require a feet-visible declaration.
+
+### `hull`
+
+```python
+def hull(points)
+```
+
+Counterclockwise convex hull, excluding collinear interior points.
+
+### `hull.cross`
+
+```python
+def hull.cross(a, b, c)
+```
+
+Signed planar turn.
+
+### `inside`
+
+```python
+def inside(p, polygon)
+```
+
+Closed convex-polygon containment.
+
+### `clip`
+
+```python
+def clip(subject, boundary)
+```
+
+Intersect convex polygons; no extrapolation outside calibrated floor.
+
+### `segment_range`
+
+```python
+def segment_range(origin, a, b)
+```
+
+Horizontal distance from a supplied origin to a marked floor segment.
+
+### `FloorCalibration`
+
+Normalized DLT mapping, restricted to the convex calibration footprint.
+
+### `FloorCalibration.__init__`
+
+```python
+def FloorCalibration.__init__(self, points, image_size, camera_origin)
+```
+
+Fit >=4 measured [image x,y, floor x,y] pairs; reject degeneracy.
+
+### `FloorCalibration.__init__.normalize`
+
+```python
+def FloorCalibration.__init__.normalize(p)
+```
+
+Center/scale coordinates before solving the homogeneous system.
+
+### `FloorCalibration._project`
+
+```python
+def FloorCalibration._project(self, p)
+```
+
+Project a validated point with a finite homogeneous denominator.
+
+### `FloorCalibration.project`
+
+```python
+def FloorCalibration.project(self, p)
+```
+
+Return metres only inside the measured image hull; otherwise None.
+
+### `FloorCalibration.describe`
+
+```python
+def FloorCalibration.describe(self)
+```
+
+Fit residual is training consistency, never held-out range accuracy.
+
+### `SpatialSession`
+
+Calibrated obstacle measurements and explicitly conditional loss regions.
+
+### `SpatialSession.__init__`
+
+```python
+def SpatialSession.__init__(self)
+```
+
+Start unavailable; never synthesize a default metric calibration.
+
+### `SpatialSession.invalidate`
+
+```python
+def SpatialSession.invalidate(self, reason)
+```
+
+Camera/source changes invalidate measurements and all spatial history.
+
+### `SpatialSession.calibrate`
+
+```python
+def SpatialSession.calibrate(self, points, image_size, camera_origin)
+```
+
+Replace calibration only after validation succeeds.
+
+### `SpatialSession.mark_obstacle`
+
+```python
+def SpatialSession.mark_obstacle(self, pixels, measurement_id)
+```
+
+Manual floor-contact point/visible base endpoints, not obstacle detection.
+
+### `SpatialSession.view`
+
+```python
+def SpatialSession.view(self)
+```
+
+Static scene state; dynamic hypotheses are recomputed per frame.
+
+### `SpatialSession.update`
+
+```python
+def SpatialSession.update(self, frame, accepted, stationary, stamp)
+```
+
+Publish a separate spatial event; never alter pixel evidence or planner target.
+
 ## peekabot/recovery/geometry.py
 
 Pure 2D collision and visibility functions; no API or perception dependency.
@@ -321,8 +465,8 @@ def IdentityRecoveryBridge.update(self, frame, tracks, *, upstream_available=Tru
 
 Return (identity result, accepted track or None, recovery snapshot).
 
-MATCH drives supervisor confirmation. Motion history has an additional
-binding gate: the verifier must approve which tracker ID owns the UID.
+Supervisor confirmation and motion history both require a MATCH on the
+approved tracker binding.
 Reject reordered frames/source changes before calling the verifier.
 
 ## peekabot/recovery/motion_bridge.py
@@ -824,6 +968,68 @@ stationary: StrictBool
 
 Operator declaration, not a camera-motion estimate.
 
+### `FloorInput`
+
+```python
+points: list[list[float]] = Field(min_length=4, max_length=32)
+image_size: list[int] = Field(min_length=2, max_length=2)
+camera_origin: list[float] = Field(min_length=2, max_length=2)
+```
+
+Measured floor correspondences; never an expected obstacle distance.
+
+### `ObstacleInput`
+
+```python
+calibration_id: str
+pixels: list[list[float]] = Field(min_length=1, max_length=2)
+measurement_id: str = Field(min_length=1, max_length=64)
+```
+
+One manual base point or two floor-contact endpoints.
+
+### `SpatialAssumptionsInput`
+
+```python
+feet_visible: StrictBool = False
+assume_behind: StrictBool = False
+```
+
+Conditional hypotheses; not ground truth or detector output.
+
+### `DepthInput`
+
+```python
+enabled: StrictBool
+source: str = Field(default='.depth-models/source', max_length=4096)
+checkpoint: str = Field(default='.depth-models/depth_anything_v2_metric_hypersim_vits.pth', max_length=4096)
+device: Literal['cpu', 'mps', 'cuda'] = 'cpu'
+camera_path: str = Field(default='', max_length=4096)
+camera_key: str = Field(default='', max_length=256)
+max_age_s: float = Field(default=2.0, ge=0.1, le=10)
+input_size: int = Field(default=518, ge=140, le=1036)
+```
+
+Optional full-frame metric model configuration; no truth or floor inputs.
+
+### `DepthSelectionInput`
+
+```python
+frame_token: str
+pixel: list[float] = Field(min_length=2, max_length=2)
+radius: int = Field(default=5, ge=1, le=15)
+```
+
+Exact raw displayed-frame point; fixed-screen semantics, not tracking.
+
+### `DepthRecordInput`
+
+```python
+placement_id: str = Field(min_length=1, max_length=128)
+```
+
+Independent placement ID for an attempted sample; no truth accepted.
+
 ### `create_app`
 
 ```python
@@ -994,6 +1200,30 @@ def create_app.pipeline_stationary(body: StationaryInput)
 
 Declare camera motion/stationarity and discard previous image velocity.
 
+### `create_app.pipeline_floor`
+
+```python
+def create_app.pipeline_floor(body: FloorInput)
+```
+
+Calibrate a fixed floor from measured pairs; no invented metric scale.
+
+### `create_app.pipeline_obstacle`
+
+```python
+def create_app.pipeline_obstacle(body: ObstacleInput)
+```
+
+Project manually marked floor contact under the current calibration.
+
+### `create_app.pipeline_assumptions`
+
+```python
+def create_app.pipeline_assumptions(body: SpatialAssumptionsInput)
+```
+
+Declare optional floor proxy/occlusion assumptions explicitly.
+
 ### `create_app.pipeline_frame`
 
 ```python
@@ -1017,6 +1247,46 @@ def create_app.pipeline_episode(run_id: str)
 ```
 
 Download this run's flushed system metadata, not raw RGB or human labels.
+
+### `create_app.configure_depth`
+
+```python
+def create_app.configure_depth(body: DepthInput)
+```
+
+Enable/disable asynchronous metric depth; returns live status or 409.
+
+### `create_app.select_depth`
+
+```python
+def create_app.select_depth(body: DepthSelectionInput)
+```
+
+Select a fixed raw-screen point on a fresh frame; 409 on stale source.
+
+### `create_app.record_depth`
+
+```python
+def create_app.record_depth(body: DepthRecordInput)
+```
+
+Record attempted sample and artifacts; independent labels stay separate.
+
+### `create_app.export_depth`
+
+```python
+def create_app.export_depth(run_id: str)
+```
+
+Download current run's attempted sample JSONL; raw artifacts stay local.
+
+### `create_app.depth_frame`
+
+```python
+def create_app.depth_frame(run_id: str, frame_id: int, selection_id: str)
+```
+
+Exact source image for range metadata; reject old run/frame/selection.
 
 ## peekabot/web/pipeline.py
 
@@ -1087,7 +1357,7 @@ Serialized local live session with bounded image retention and status cache.
 ### `PipelineSession.__init__`
 
 ```python
-def PipelineSession.__init__(self, runtime_factory=RealPipelineRuntime, episode_dir='episodes', clock=time.perf_counter, selection_ttl=3.0)
+def PipelineSession.__init__(self, runtime_factory=RealPipelineRuntime, episode_dir='episodes', clock=time.perf_counter, selection_ttl=3.0, depth_factory=None)
 ```
 
 Allow explicit runtime injection for synthetic tests, never HTTP users.
@@ -1230,6 +1500,84 @@ Freeze flushed JSONL under the writer lock before HTTP sends it.
 
 Streaming the actively growing file directly could race Content-Length
 or return a partially appended event. Only metadata is copied here.
+
+### `PipelineSession.calibrate_floor`
+
+```python
+def PipelineSession.calibrate_floor(self, run_id, epoch, points, image_size, camera_origin)
+```
+
+Fit measured correspondences only on a fresh, stationary source.
+
+### `PipelineSession.mark_obstacle`
+
+```python
+def PipelineSession.mark_obstacle(self, run_id, epoch, calibration_id, pixels, measurement_id)
+```
+
+Measure marked floor contact; independent tape truth is not an input.
+
+### `PipelineSession.spatial_assumptions`
+
+```python
+def PipelineSession.spatial_assumptions(self, run_id, epoch, feet_visible, assume_behind)
+```
+
+Explicit operator assumptions, never an identity or hidden-position label.
+
+### `PipelineSession.configure_depth`
+
+```python
+def PipelineSession.configure_depth(self, run_id, epoch, enabled, source, checkpoint, device, camera_path, camera_key, max_age_s, input_size)
+```
+
+Start/disable optional depth worker; backend/calibration load runs off HTTP.
+
+Requires the current running capture, never target enrollment or floor
+calibration. Refuse overlapping workers even after a bounded disable.
+Camera key is explicit recording/hardware identity, not inferred geometry.
+
+### `PipelineSession.select_depth`
+
+```python
+def PipelineSession.select_depth(self, run_id, epoch, frame_token, pixel, radius)
+```
+
+Bind a raw fixed-screen patch to a fresh exact displayed frame.
+
+Old-frame results cannot satisfy a new selection. The point is not
+tracked as an object; changing source/resolution clears it automatically.
+
+### `PipelineSession.depth_image`
+
+```python
+def PipelineSession.depth_image(self, run_id, frame_id, selection_id)
+```
+
+Return exact source-image JPEG for a depth result, never substitute frames.
+
+### `PipelineSession.record_depth`
+
+```python
+def PipelineSession.record_depth(self, run_id, epoch, placement_id)
+```
+
+Save one attempted surface sample with exact RGB/raw depth and system metadata.
+
+Rejected measurements remain explicit. Independent ground truth is never
+accepted here. Output files are local under ignored depth_runs/<run_id>.
+
+### `PipelineSession.depth_data`
+
+```python
+def PipelineSession.depth_data(self, run_id)
+```
+
+Read a complete flushed attempted-sample JSONL snapshot for export.
+
+Serialize with recording so a growing file cannot break HTTP content
+length or expose a partially appended JSON record. Old runs are refused.
+No camera/model inference or evidence update occurs.
 
 ## peekabot/identity/__init__.py
 
@@ -1900,7 +2248,7 @@ search_radius_px: float
 def predict_motion(history, t_capture_ns: int, policy: str='baseline') -> MotionPrediction | None
 ```
 
-Predict from the latest uninterrupted observations (oldest first).
+Predict from accepted history (oldest first) using the selected gap policy.
 
 ### `fit_samples`
 
@@ -1967,6 +2315,515 @@ Legacy tracker-only update retained for the existing webcam demo.
 ```python
 def TargetMemory._remember(self, track)
 ```
+
+## peekabot/depth/__init__.py
+
+Monocular camera-axis depth and selected visible-surface range in metres.
+
+## peekabot/depth/__main__.py
+
+Saved-frame inference, checkerboard intrinsics and independent range scoring.
+
+### `calibrate`
+
+```python
+def calibrate(args)
+```
+
+Fit OpenCV intrinsics from >=10 diverse checkerboard images, never floor truth.
+
+Board dimensions are internal corner counts; square_size is metres. All images
+must share raw resolution. Reprojection RMS is training fit, not range accuracy.
+Writes opencv distortion/K with named camera, dimensions and a unique ID.
+
+### `infer`
+
+```python
+def infer(args)
+```
+
+Run the real metric model on full saved frames and record every requested sample.
+
+Selection JSON never contains truth. It binds sample/placement IDs to frame
+IDs and raw pixel points. Optional K undistorts the entire frame and point
+consistently. Raw axis-depth NPY and exact input PNG support later review.
+
+### `main`
+
+```python
+def main()
+```
+
+CLI dispatch; scoring loads no model. Invalid inputs exit with an actionable error.
+
+## peekabot/depth/backend.py
+
+Pinned official indoor metric DAV2 Small backend; no relative-depth imports.
+
+### `Backend`
+
+Replaceable single-worker backend; one full-frame inference returns aligned metres.
+
+### `Backend.infer`
+
+```python
+def Backend.infer(self, frame: Frame, camera: Camera | None) -> DepthResult
+```
+
+Infer axis Z; raise actionable errors rather than synthesize depth.
+
+### `checkpoint_hash`
+
+```python
+def checkpoint_hash(path)
+```
+
+SHA256 a checkpoint in bounded blocks; missing file raises FileNotFoundError.
+
+### `MetricBackend`
+
+Load strict metric Small weights once; call only from one inference worker.
+
+source must be the pinned clean official Git checkout, not its relative-depth
+package. Checkpoint SHA must match the official pinned Hugging Face artifact.
+CPU/MPS/CUDA use float32. Unsupported devices fail explicitly. No calibration
+or ground truth rescales predictions. Dependencies are loaded lazily.
+
+### `MetricBackend.__init__`
+
+```python
+def MetricBackend.__init__(self, source='.depth-models/source', checkpoint='.depth-models/' + WEIGHT_NAME, device='cpu', input_size=518)
+```
+
+Validate source/weights/device, import private metric namespace, load strictly.
+
+Raises ValueError for source/config/device mismatch; missing dependencies
+and files retain their actionable exceptions. No network access occurs.
+
+### `MetricBackend.infer`
+
+```python
+def MetricBackend.infer(self, frame, camera=None)
+```
+
+Full RGB frame -> immutable aligned axis-Z metres and explicit validity.
+
+Uses official aspect-preserving cubic lower-bound resize/multiple-of-14,
+ImageNet normalization, float32 forward and bilinear align_corners=True
+restoration. RGB is already RGB (unlike upstream's BGR file helper).
+Undistortion uses the same K as point conversion; padded edges are invalid.
+No crop or per-image depth normalization is performed.
+
+## peekabot/depth/contracts.py
+
+Owned immutable frame/depth arrays and explicit pinhole camera geometry.
+
+RGB is H×W×3 uint8; depth is H×W float32 metres along camera +Z, not ray range.
+Arrays are copied and made read-only. Timestamps use host perf_counter_ns.
+Image coordinates have top-left origin, +u right, +v down; camera axes +X right,
++Y down, +Z forward. No floor/world coordinates enter this package.
+
+### `Camera`
+
+```python
+camera_key: str
+calibration_id: str
+width: int
+height: int
+K: tuple
+distortion: tuple = (0.0, 0.0, 0.0, 0.0, 0.0)
+distortion_model: str = 'opencv'
+```
+
+Intrinsic calibration tied to a named camera and exact raw dimensions.
+
+K is row-major 3×3; distortion is OpenCV radial/tangential (4/5/8 values).
+Invalid/nonfinite or ambiguous matrices raise ValueError. No focal fallback.
+
+### `Camera.__post_init__`
+
+```python
+def Camera.__post_init__(self)
+```
+
+Validate geometry once; immutable tuple storage prevents later mutation.
+
+### `Camera.load`
+
+```python
+def Camera.load(cls, path)
+```
+
+Read explicit JSON calibration; invalid schema/fields raise ValueError/TypeError.
+
+### `Camera.transformed`
+
+```python
+def Camera.transformed(self, crop, size)
+```
+
+Return K after raw crop (x,y,w,h), then resize to (width,height).
+
+Pixel-centre convention matches OpenCV resize. Distortion coefficients
+are unchanged; calibration ID records the derived image transform.
+Caller must apply this exact crop/resize to images, not only metadata.
+
+### `Camera.undistort`
+
+```python
+def Camera.undistort(self, rgb)
+```
+
+Return full-frame undistorted RGB using unchanged K and dimensions.
+
+No cropping/new-camera-matrix optimization occurs. Edge validity must be
+tracked independently by the backend. Original input is never modified.
+
+### `Camera.pixel`
+
+```python
+def Camera.pixel(self, u, v)
+```
+
+Map raw pixel to undistorted pixel with the matching unchanged K.
+
+### `Camera.raw_pixels`
+
+```python
+def Camera.raw_pixels(self, points)
+```
+
+Reproject undistorted patch corners to raw distorted image pixels.
+
+Returns a JSON-ready Nx2 list using this calibration's K/distortion.
+Used only to show the sampled patch on its exact original RGB image.
+
+### `Camera.range`
+
+```python
+def Camera.range(self, z, u, v)
+```
+
+Compute ray range for undistorted pixel and camera-axis Z; metres.
+
+Nonpositive/nonfinite Z or coordinates raise ValueError. No uncertainty
+calibration is implied by this deterministic geometric conversion.
+
+### `Frame`
+
+```python
+run_id: str
+source_id: str
+frame_id: int
+t_capture_ns: int
+camera_key: str
+rgb: np.ndarray
+```
+
+Owned original RGB frame; source/run/frame IDs identify exact acquisition.
+
+camera_key is hardware/recording identity, distinct from run-scoped source_id.
+Capture timestamps are host monotonic ns, not sensor-provided exposure times.
+
+### `Frame.__post_init__`
+
+```python
+def Frame.__post_init__(self)
+```
+
+Copy uint8 RGB; invalid dimensions/types/identifiers raise ValueError.
+
+### `DepthResult`
+
+```python
+frame: Frame
+z_m: np.ndarray
+valid: np.ndarray
+t_complete_ns: int
+model_id: str
+checkpoint_id: str
+calibration_id: str | None
+device: str
+precision: str = 'float32'
+input_size: int | None = None
+```
+
+Aligned full-frame axis-depth and validity, never colorized display data.
+
+z_m: owned read-only H×W float32; valid: owned read-only H×W bool.
+With calibration_id, pixels are undistorted using that K; otherwise raw.
+NaN/invalid values are allowed only where valid is false. Errors are exposed
+by the worker rather than fabricated arrays. Completion uses host ns.
+
+### `DepthResult.__post_init__`
+
+```python
+def DepthResult.__post_init__(self)
+```
+
+Validate exact image alignment, timestamp order and numeric validity.
+
+## peekabot/depth/evaluation.py
+
+Offline independent range scoring: every labeled attempt stays in coverage.
+
+### `score_measurements`
+
+```python
+def score_measurements(measurements, truth)
+```
+
+Join sample IDs to independent range labels; aggregate by placement.
+
+Inputs are decoded metadata dictionaries and peekabot-depth-truth/1 labels.
+Each sample has one placement_id, sample_id, split (development/held_out),
+and finite positive optical-centre-to-selected-surface range_m. Different
+splits are never pooled. Missing predictions count as rejected attempts.
+Duplicate/unknown IDs, mixed placement splits and malformed values raise
+ValueError. No label is passed to backend or runtime inference.
+
+### `score_files`
+
+```python
+def score_files(measurements_path, truth_path, output_path)
+```
+
+Read separate JSONL predictions/JSON truth and write JSON report; no model load.
+
+Refuse overwriting either input. Missing files and malformed JSON propagate
+actionable errors. No adjacent frames are counted as independent placements.
+
+## peekabot/depth/measurement.py
+
+Robust local surface measurement; heuristic quality is not confidence.
+
+### `Selection`
+
+```python
+run_id: str
+source_id: str
+frame_id: int
+u: float
+v: float
+selection_id: str
+radius: int = 5
+```
+
+Exact depth-frame undistorted pixel, square patch radius and selection ID.
+
+u/v use the depth result's coordinate grid (raw only without intrinsics).
+Runtime rebinds a declared fixed-screen point to each exact frame; this is
+not object tracking. radius is in original-resolution pixels.
+
+### `Policy`
+
+```python
+min_count: int = 25
+min_coverage: float = 0.8
+max_relative_spread: float = 0.25
+max_center_difference: float = 0.15
+```
+
+Engineering rejection thresholds, not calibrated probability limits.
+
+### `Policy.__post_init__`
+
+```python
+def Policy.__post_init__(self)
+```
+
+Refuse impossible policies rather than silently accepting all samples.
+
+### `SurfaceMeasurement`
+
+```python
+run_id: str
+source_id: str
+frame_id: int
+t_capture_ns: int
+t_complete_ns: int
+selection_id: str
+pixel: tuple
+patch_xyxy: tuple
+valid: bool
+reason: str
+forward_depth_m: float | None
+range_m: float | None
+sample_count: int
+coverage: float
+spread_m: float | None
+calibration_id: str | None
+model_id: str
+checkpoint_id: str
+device: str
+precision: str
+coordinate_frame: str
+units: str = 'metres'
+axis_depth_convention: str = 'camera_Z_forward'
+```
+
+Compact exact-frame result; forward Z and ray range are separate metres.
+
+valid means patch depth passed. range_m additionally needs matching K.
+patch_xyxy is half-open in the depth grid. spread_m is q90-q10, a heuristic
+mixture diagnostic, not a confidence interval or whole-obstacle clearance.
+
+### `SurfaceMeasurement.json`
+
+```python
+def SurfaceMeasurement.json(self)
+```
+
+JSON-ready metadata only; never serialize image/depth arrays into logs.
+
+### `measure_surface`
+
+```python
+def measure_surface(depth: DepthResult, selection: Selection, camera: Camera | None=None, policy: Policy=Policy()) -> SurfaceMeasurement
+```
+
+Measure a small approximately uniform visible surface patch.
+
+Representative axis Z is the median of valid pixels; ray range uses this Z
+at the selected centre with inverse(K). Reject broad mixtures and a centre
+inconsistent with its patch median, but semantic obstacle identity is not
+established. All mismatches/invalid selections return an invalid result;
+no heuristic is presented as calibrated confidence. No input is mutated.
+
+## peekabot/depth/recording.py
+
+Explicit sample recording; exact RGB/depth artifacts stay out of Git.
+
+### `save_sample`
+
+```python
+def save_sample(folder, depth, measurement, sample_id, placement_id, raw_pixel, camera=None)
+```
+
+Write one immutable attempted sample and append compact JSONL metadata.
+
+Called under the session lock or offline sequentially. PNG is the exact RGB
+input; NPY is raw float32 camera-axis metres in the declared alignment.
+Reject unsafe/duplicate filenames and empty placement IDs. No truth accepted.
+Returned paths are relative to folder; all attempts, including rejections,
+remain in measurements.jsonl. Adjacent samples are not distinct placements.
+
+## peekabot/depth/worker.py
+
+One latest-frame depth worker; never opens capture or confirms identity.
+
+### `DepthWorker`
+
+Own one backend and one pending frame; model work stays outside locks.
+
+submit replaces queued work, never waits for inference. Completed results
+publish only if run/source/dimensions still match. Stop is bounded; a model
+call cannot be forcibly interrupted, so alive prevents overlapping workers.
+Selection is explicitly a fixed raw-screen point, not object tracking.
+
+### `DepthWorker.__init__`
+
+```python
+def DepthWorker.__init__(self, run_id, camera_key, factory=MetricBackend, camera=None, max_age_s=2.0)
+```
+
+Create stopped worker; factory runs on start's thread, not the REST caller.
+
+camera may be None for forward-only results. Raises ValueError for an
+invalid freshness limit; no inference/calibration occurs on construction.
+
+### `DepthWorker.alive`
+
+```python
+def DepthWorker.alive(self)
+```
+
+True until model initialization/inference and worker cleanup have exited.
+
+### `DepthWorker.start`
+
+```python
+def DepthWorker.start(self)
+```
+
+Launch one daemon inference thread; refuse overlapping start.
+
+### `DepthWorker.submit`
+
+```python
+def DepthWorker.submit(self, frame)
+```
+
+Offer owned RGB without blocking; ignore obsolete/wrong-run frame IDs.
+
+A source/resolution change invalidates selection, old results and in-flight
+publication. Calibrated source mismatch becomes a visible backend error.
+
+### `DepthWorker.select`
+
+```python
+def DepthWorker.select(self, raw_pixel, frame_id, radius=5)
+```
+
+Replace screen-point selection, anchored to the clicked frame ID.
+
+Old depth frames predating that click cannot satisfy the new selection.
+No enrollment, floor calibration or stationary-camera declaration needed.
+
+### `DepthWorker._measurement`
+
+```python
+def DepthWorker._measurement(self)
+```
+
+Under cv: derive metadata from exactly one result and current selection.
+
+### `DepthWorker.snapshot`
+
+```python
+def DepthWorker.snapshot(self)
+```
+
+Read bounded metadata; stale results retain age/reason but hide numeric values.
+
+### `DepthWorker.image`
+
+```python
+def DepthWorker.image(self, frame_id, selection_id)
+```
+
+Return exact result RGB; reject mismatched/stale selection or frame token.
+
+### `DepthWorker.record`
+
+```python
+def DepthWorker.record(self, folder, placement_id)
+```
+
+Record one current attempted measurement including quality rejections.
+
+Stale results are recorded as rejected attempts, never quietly discarded.
+Raises ValueError when no result corresponds to the current selection.
+
+### `DepthWorker.stop`
+
+```python
+def DepthWorker.stop(self, timeout=0.0)
+```
+
+Signal cancellation immediately and join for at most timeout seconds.
+
+A blocked model keeps status stopping; results are discarded. No new
+worker should start until alive is false. Shutdown never waits for cv
+while model computation executes (the model owns no cv lock).
+
+### `DepthWorker._run`
+
+```python
+def DepthWorker._run(self)
+```
+
+Initialize once, consume latest pending frames, discard canceled work.
 
 ## examples/run_recovery_tracking_webcam.py
 

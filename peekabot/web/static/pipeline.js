@@ -16,14 +16,17 @@ function drawPipelineFrame(image, frame, epoch) {
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
   ctx.drawImage(image, 0, 0);
+  const identity = frame.identity;
   for (const track of frame.tracks) {
     const [x1, y1, x2, y2] = track.bbox_xyxy;
-    ctx.strokeStyle = track.track_id === frame.identity?.bound_track_id ? "#ffe29a" : "#7ddbc4";
+    const isSelected = !frame.frame_stale && identity?.status === "MATCH" &&
+      track.track_id === identity.candidate_track_id && track.track_id === identity.bound_track_id;
+    ctx.strokeStyle = isSelected ? "#ffe29a" : "#7ddbc4";
     ctx.lineWidth = 3;
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
     ctx.font = "20px system-ui";
     ctx.fillStyle = ctx.strokeStyle;
-    ctx.fillText(`ID ${track.track_id}`, x1 + 4, Math.max(24, y1 - 8));
+    ctx.fillText(`${isSelected ? "Selected person · " : ""}Track ${track.track_id}`, x1 + 4, Math.max(24, y1 - 8));
   }
   const prediction = frame.prediction;
   if (!frame.frame_stale && prediction?.coordinate_frame === "original_image_pixels" &&
@@ -38,7 +41,10 @@ function drawPipelineFrame(image, frame, epoch) {
     if (prediction.value) {
       ctx.strokeStyle = "#69b6ff"; ctx.fillStyle = "#69b6ff"; ctx.setLineDash([6,5]);
       ctx.beginPath(); ctx.moveTo(...prediction.value.center);
-      for (const f of prediction.forecasts || []) { ctx.lineTo(...f.center); ctx.fillText(`+${f.offset_s}s`, f.center[0]+5, f.center[1]); }
+      for (const [i, f] of (prediction.forecasts || []).entries()) {
+        ctx.lineTo(...f.center);
+        ctx.fillText(`+${f.offset_s}s`, f.center[0]+5, f.center[1]+22*(i+1));
+      }
       ctx.stroke(); ctx.setLineDash([]);
     }
   }
@@ -55,6 +61,7 @@ function drawPipelineFrame(image, frame, epoch) {
   }
   displayedPipelineFrame = { ...frame, epoch };
   displayedPipelineImage = image;
+  if (typeof drawSpatialImage === "function") drawSpatialImage(ctx, frame);
   canvas.hidden = false;
   element("video-empty").hidden = true;
 }
@@ -62,6 +69,8 @@ function drawPipelineFrame(image, frame, epoch) {
 /** Metadata is shown even while a slow/expired JPEG is being retried. */
 function renderPipeline(data) {
   const p = data.pipeline;
+  if (typeof renderDepth === "function") renderDepth(data);
+  if (typeof renderSpatial === "function") renderSpatial(data);
   const running = p?.status === "running";
   const occupied = p && ["starting", "running", "stopping"].includes(p.status);
   const sourceLabel = p?.model_metadata?.test_fixture ? "SYNTHETIC TEST FIXTURE" : "REAL PIPELINE";
@@ -87,7 +96,7 @@ function renderPipeline(data) {
     identity?.status || (data.target_id && p ? "AWAITING FRAME" : "NOT ENROLLED");
   const pending = identity?.status === "MATCH" && identity.candidate_track_id !== identity.bound_track_id;
   element("identity-reason").textContent = p?.frame_stale ? "No fresh video. The last identity result is not current confirmation." :
-    pending ? `MATCH; rebinding to ID ${identity.candidate_track_id} is pending approval.` :
+    pending ? `Appearance matches the selected person. Waiting to confirm track ${identity.candidate_track_id}.` :
     identity?.unknown_reason || identity?.error_message || (identity ?
       (identity.rebind_approved ? "New tracker binding approved by the verifier." :
         identity.status === "MATCH" ? `Current appearance matches; tracker binding ID ${identity.bound_track_id} is approved.` : "Appearance does not match the selected gallery.") :
@@ -102,7 +111,7 @@ function renderPipeline(data) {
     "No current prediction: awaiting verified observations, camera moving, or estimate expired.";
   element("prediction-details").textContent = prediction ?
     `${p.prediction.policy || "baseline"} · gap ${prediction.seconds_missing.toFixed(2)} s · ${p.prediction.reason || "baseline"} · ${p.prediction.sample_count ?? "?"} fit samples · heuristic search radius ${prediction.search_radius_px.toFixed(1)} px` :
-    `Reason: ${p?.prediction?.reason || "no verified history"}. No metric map conversion.`;
+    `Reason: ${p?.prediction?.reason || "no verified history"}. Pixel forecast unavailable.`;
   element("stationary-summary").textContent = p?.stationary ?
     "Operator declares camera stationary. Declare motion before moving it." :
     "Prediction disabled until the camera is declared stationary.";
@@ -175,6 +184,8 @@ element("video").onclick = event => {
   const shown = displayedPipelineFrame;
   if (!shown || shown.frame_stale || shown.run_id !== current.pipeline?.run_id || shown.epoch !== current.epoch) return;
   const canvas = element("video"), rect = canvas.getBoundingClientRect();
+  if (typeof handleDepthClick === "function" && handleDepthClick(event, shown, canvas, rect)) return;
+  if (typeof handleSpatialClick === "function" && handleSpatialClick(event, shown, canvas, rect)) return;
   const x = (event.clientX - rect.left) * canvas.width / rect.width;
   const y = (event.clientY - rect.top) * canvas.height / rect.height;
   const candidates = shown.tracks.filter(t => t.bbox_xyxy[0] <= x && x < t.bbox_xyxy[2] &&

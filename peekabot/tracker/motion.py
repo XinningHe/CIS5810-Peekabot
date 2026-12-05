@@ -14,7 +14,7 @@ class MotionPrediction:
 def predict_motion(
     history, t_capture_ns: int, policy: str = "baseline"
 ) -> MotionPrediction | None:
-    """Predict from the latest uninterrupted observations (oldest first)."""
+    """Predict from accepted history (oldest first) using the selected gap policy."""
     if not history:
         return None
 

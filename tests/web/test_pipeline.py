@@ -380,6 +380,84 @@ def test_input_types_and_resource_run_guards(setup):
         ).status_code
         == 409
     )
+
+
+def test_calibration_obstacle_api_keeps_supplied_planner_target(setup, tmp_path):
+    client, session, runtimes = setup
+    state = start(client, stationary=True)
+    assert not state["pipeline"]["spatial"]["available"]
+    points = [
+        [0.0, 0.0, 0.0, 0.0],
+        [240.0, 0.0, 4.0, 0.0],
+        [240.0, 160.0, 4.0, 4.0],
+        [0.0, 160.0, 0.0, 4.0],
+    ]
+    response = client.post(
+        "/api/v1/pipeline/floor",
+        json={
+            **tokens(state),
+            "points": points,
+            "image_size": [240, 160],
+            "camera_origin": [2.0, 0.0],
+        },
+    )
+    assert response.status_code == 200, response.text
+    state = response.json()
+    cal = state["pipeline"]["spatial"]["calibration"]["id"]
+    marked = client.post(
+        "/api/v1/pipeline/obstacle",
+        json={
+            **tokens(state),
+            "calibration_id": cal,
+            "pixels": [[120.0, 40.0]],
+            "measurement_id": "test-base",
+        },
+    )
+    assert marked.status_code == 200, marked.text
+    value = marked.json()
+    assert value["pipeline"]["spatial"]["obstacle"][
+        "horizontal_range_m"
+    ] == pytest.approx(1.0)
+    assert value["scene"]["target"] == {"x": 2.0, "y": 2.4}
+    from peekabot_metrics_toolkit.scene_metrics import score_scene
+
+    truth = tmp_path / "independent-tape.json"
+    truth.write_text(
+        json.dumps(
+            dict(
+                schema="peekabot-scene-truth/1",
+                episode_id=state["pipeline"]["episode_id"],
+                annotator="synthetic test",
+                independent_source="independent known geometry fixture",
+                measurements=[
+                    dict(
+                        measurement_id="test-base",
+                        calibration_id=cal,
+                        horizontal_range_m=1.0,
+                    )
+                ],
+            )
+        )
+    )
+    with session._control:
+        rows, summary = score_scene(session.log.path, truth)
+    assert len(rows) == 1 and summary["range_mae_m"] == pytest.approx(0)
+    assert (
+        client.post(
+            "/api/v1/pipeline/floor",
+            json={
+                **tokens(state),
+                "points": points,
+                "image_size": [100, 100],
+                "camera_origin": [2.0, 0.0],
+            },
+        ).status_code
+        == 409
+    )
+    moved = client.post(
+        "/api/v1/pipeline/stationary", json={**tokens(state), "stationary": False}
+    ).json()
+    assert not moved["pipeline"]["spatial"]["available"]
     assert (
         client.get("/api/v1/pipeline/episode", params={"run_id": "old-run"}).status_code
         == 409
@@ -504,12 +582,41 @@ def test_real_browser_pipeline(tmp_path):
                     "Selected person enrolled"
                     in page.locator("#target-summary").inner_text()
                 )
+                assert "unavailable" in page.locator("#spatial-summary").inner_text()
+                page.locator(".spatial-panel summary").click()
+                page.locator("#floor-points").fill(
+                    "[[0,0,0,0],[240,0,4,0],[240,160,4,4],[0,160,0,4]]"
+                )
+                page.locator("#floor-origin").fill("[2,0]")
+                page.locator("#apply-floor").click()
+                page.wait_for_function(
+                    "document.querySelector('#spatial-status').textContent === 'CALIBRATED FLOOR'"
+                )
+                page.locator("#collect-base").click()
+                video.click(position={"x": size["width"] / 2, "y": size["height"] / 4})
+                page.locator("#measurement-id").fill("synthetic-held-out")
+                page.locator("#save-base").click()
+                page.wait_for_function(
+                    "document.querySelector('#obstacle-summary').textContent.includes('synthetic-held-out')"
+                )
+                # Browser pointer coordinates are quantized to CSS pixels.
+                value = session.spatial.obstacle["horizontal_range_m"]
+                assert value == pytest.approx(1, abs=0.02)
+                assert (
+                    f"{value:.3f} m" in page.locator("#obstacle-summary").inner_text()
+                )
+                assert (
+                    "No hidden-person range claim"
+                    in page.locator("#spatial-hypothesis").inner_text()
+                )
                 Path("validation").mkdir(exist_ok=True)
                 page.screenshot(path="validation/browser-pipeline.png", full_page=True)
                 page.locator("#camera-moving").click()
                 page.wait_for_function(
                     "document.querySelector('#stationary-summary').textContent.includes('disabled')"
                 )
+                assert "unavailable" in page.locator("#spatial-summary").inner_text()
+                assert page.locator("#floor-view").is_hidden()
                 page.locator("#pipeline-clear").click()
                 page.wait_for_function(
                     "document.querySelector('#state').textContent === 'IDLE'"

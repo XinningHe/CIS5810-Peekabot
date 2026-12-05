@@ -1381,6 +1381,18 @@ def main():
     p.add_argument("--root", default="baseline_runs")
     p.add_argument("--output")
     p.set_defaults(func=summary)
+    p = sub.add_parser(
+        "scene-score", help="Compare logged floor measurements with separate held-out truth"
+    )
+    p.add_argument("episode", help="System episode JSONL containing scene_measurement events")
+    p.add_argument("--labels", required=True, help="Independent peekabot-scene-truth/1 JSON")
+    p.add_argument("--output", required=True, help="Measurement CSV; summary JSON is a sibling")
+    # Keep this import offline-only and support both installed and direct-script use.
+    if __package__:
+        from .scene_metrics import scene_score
+    else:
+        from scene_metrics import scene_score
+    p.set_defaults(func=scene_score)
     args = parser.parse_args()
     if getattr(args, "step", 1) < 1:
         parser.error("--step must be positive")

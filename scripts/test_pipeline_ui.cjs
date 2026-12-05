@@ -27,6 +27,7 @@ const sandbox = { element, Image: TestImage, console, Math, Number, Promise,
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync("peekabot/web/static/pipeline.js", "utf8"), sandbox);
+vm.runInContext(fs.readFileSync("peekabot/web/static/spatial.js", "utf8"), sandbox);
 const make = token => ({ epoch: "selection-1", target_id: null, mode: "external", pipeline: {
   status: "running", run_id: "run-1", source: "webcam", frame_token: token, frame_id: 7,
   image_size: [240, 160], detector_status: "OK", stationary: true, episode_file: "synthetic.system.jsonl",
@@ -41,6 +42,9 @@ function render(state) { sandbox.current = state; sandbox.renderPipeline(state);
   render({ mode: "simulation", target_id: null });
   assert.equal(element("pipeline-status").textContent, "NOT STARTED");
   assert.equal(element("video").hidden, true);
+  assert.match(element("spatial-summary").textContent, /Metric estimates unavailable/);
+  assert.equal(element("floor-view").hidden, true);
+  assert.equal(element("floor-origin").value, "");
   render(make("frame-1"));
   assert.equal(element("motion-policy").disabled, true);
   const oldImage = images.at(-1);
@@ -58,12 +62,35 @@ function render(state) { sandbox.current = state; sandbox.renderPipeline(state);
   assert.equal(calls.at(-1).body.frame_token, "frame-2");
   assert.equal(calls.at(-1).body.track_id, 1);
   assert.equal(calls.at(-1).body.epoch, "selection-1");
+  await element("collect-floor").onclick();
+  const count = calls.length;
+  await element("video").onclick({ clientX: 120, clientY: 160 });
+  assert.equal(calls.length, count, "calibration clicks cannot enroll");
+  assert.equal(element("floor-points").value, "[[60,80,null,null]]");
+  await element("apply-floor").onclick();
+  assert.equal(calls.length, count, "unmeasured/null floor coordinates cannot calibrate");
+  await element("cancel-spatial").onclick();
+  const calibrated = make("frame-2");
+  calibrated.pipeline.spatial = { available:true, calibration:{id:"cal-1", camera_origin_m:[0,0],floor_hull_m:[[0,0],[4,0],[4,4],[0,4]],image_hull_px:[[0,0],[240,0],[240,160],[0,160]],fit_rms_m:0},
+    obstacle:{measurement_id:"held-out",horizontal_range_m:1,base_width_m:null,base_points_m:[[0,1]]} };
+  render(calibrated);
+  assert.equal(element("floor-view").hidden, false);
+  assert.match(element("obstacle-summary").textContent,/1.000 m/);
+  assert.match(element("spatial-hypothesis").textContent,/No hidden-person range claim/);
+  await element("collect-base").onclick();
+  await element("video").onclick({clientX:120,clientY:160});
+  element("measurement-id").value="held-out-2";
+  await element("save-base").onclick();
+  assert.equal(calls.at(-1).path,"/api/v1/pipeline/obstacle");
+  assert.deepEqual(Array.from(calls.at(-1).body.pixels[0]),[60,80]);
+  assert.equal(calls.at(-1).body.calibration_id,"cal-1");
   const moving = make("frame-2");
   moving.pipeline.stationary = false;
   moving.pipeline.prediction = null;
   const arcCount = arcs.length;
+  const drawCount = draws.length;
   render(moving);
-  assert.equal(draws.length, 2, "same frame must redraw to erase invalidated prediction");
+  assert.equal(draws.length, drawCount + 1, "same frame must redraw to erase invalidated prediction");
   assert.equal(arcs.length, arcCount);
   const wrongSize = make("frame-3");
   wrongSize.pipeline.prediction.image_size = [999, 999];

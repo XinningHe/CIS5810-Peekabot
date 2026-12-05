@@ -1,11 +1,13 @@
 """Iteration 2 caller integration: real bridge/predictor, synthetic observations."""
 
 from types import SimpleNamespace
+
 import numpy as np
 import pytest
-from peekabot.tracker.motion import predict_motion
-from peekabot.recovery.motion_bridge import MotionObservationBridge
+
 from peekabot.recovery.episode import EpisodeLog
+from peekabot.recovery.motion_bridge import MotionObservationBridge
+from peekabot.tracker.motion import predict_motion
 
 
 def test_sparse_approved_frames_fit_velocity_but_long_gap_does_not():
