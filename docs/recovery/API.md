@@ -1,3 +1,5 @@
+> Historical research reference. For the current imported-scene workflow see [Studio](PEEKABOT_STUDIO.md) and the [README](../../README.md). Retired UI and commands are available in the [pre-cleanup snapshot](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7).
+
 # Recovery API contract
 
 World distances: metres. Angles: radians. Service timestamps: monotonic seconds supplied by its own clock. Detector t_capture_ns remains nanoseconds in detector packets; do not send it as supervisor seconds. Pixel boxes never become metric target coordinates automatically.
@@ -195,7 +197,7 @@ Candidate rejection reasons: occupied_or_outside, occluded, unreachable, over_bu
 | poll() | Read-only state fetch → render; discard reads raced by local writes |
 | scripts/smoke_recovery_map.py | Optional base URL → complete real-HTTP simulation assertion |
 | scripts/run_integration_checks.py | Optional --ui/--browser → isolated server + selected validation exit code |
-| scripts/validate_ui.cjs | BASE_URL → mocked DOM/canvas with real service assertions |
+| validation/studio-unit.mjs | Studio logic guards |
 | scripts/validate_browser.cjs | BASE_URL + Playwright Chromium → browser assertions/screenshot |
 | examples/run_recovery_tracking_webcam.py | --url, --camera, --scene, --detector-config → local video + REST evidence/map updates |
 

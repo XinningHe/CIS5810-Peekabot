@@ -1,5 +1,7 @@
 # Peekabot baseline recording and metrics
 
+> Offline evaluation and native recorder. For the current live imported-scene demo see the [main README](../README.md). The metrics recorder uses its own native pipeline; stop Studio before opening the same camera. Browser floor/depth references below describe earlier research workflows.
+
 This toolkit launches your **existing native video pipeline**, saves the exact raw frames that it processes, helps you review independent ground truth, and maintains trial/group CSV reports. It does not change detection, identity verification, motion prediction or planning algorithms. It does add recording overhead, so use the same instrumentation for every comparison.
 
 ## Quick start

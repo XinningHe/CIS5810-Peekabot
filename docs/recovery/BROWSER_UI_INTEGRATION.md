@@ -1,3 +1,5 @@
+> Historical research reference. For the current imported-scene workflow see [Studio](PEEKABOT_STUDIO.md) and the [README](../../README.md). Retired UI and commands are available in the [pre-cleanup snapshot](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7).
+
 # Shared browser pipeline
 
 The browser now displays the real detection → tracking → identity → motion →
@@ -55,7 +57,7 @@ operator service, not an authenticated multiuser deployment.
 | [map.js](../../peekabot/web/static/map.js) | Shared recovery map/state; simulation controls disabled while capture owns the session |
 | [index.html](../../peekabot/web/static/index.html), [style.css](../../peekabot/web/static/style.css) | Responsive video/evidence/dashboard layout and explicit coordinate boundary |
 | [test_pipeline.py](../../tests/web/test_pipeline.py) | Synthetic session/HTTP tests plus opt-in actual Chromium integration |
-| [test_pipeline_ui.cjs](../../scripts/test_pipeline_ui.cjs) | Delayed image races, click scaling, pending binding display, invalid coordinate dimensions, prediction clearing and stop guards |
+| [historical pipeline test](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7/scripts/test_pipeline_ui.cjs) | Delayed image races, click scaling, pending binding display, invalid coordinate dimensions, prediction clearing and stop guards |
 | [smoke_browser_pipeline.py](../../scripts/smoke_browser_pipeline.py) | Isolated real-model/camera HTTP/JPEG startup and shutdown check; no auto-selection |
 
 Start with `PipelineSession.start`, `_run`, `enroll`, `snapshot`, and `stop`, then
@@ -190,7 +192,7 @@ The browser reports rejected selections and asks for a fresh click; it never
 blindly retries an old command against a new epoch.
 
 Actual JSON schemas are at `/docs` and `/openapi.json`; checked-in schema and
-[generated signatures](API_REFERENCE.md) are refreshed from current source.
+generated signatures (run `python scripts/build_recovery_reference.py`) are refreshed from current source.
 
 ## Logs and validation
 
@@ -207,7 +209,7 @@ Run checks from the repository root:
 
 ```sh
 .venv-runtime/bin/python -m pytest
-.venv-runtime/bin/node scripts/test_pipeline_ui.cjs
+# Retired UI check: use the pre-cleanup snapshot for this historical test.
 .venv-runtime/bin/python scripts/run_integration_checks.py
 ```
 

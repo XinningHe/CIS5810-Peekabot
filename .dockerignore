@@ -23,3 +23,8 @@ validation
 .depth-models
 depth_runs
 camera_calibrations
+.active-perception
+active_perception_runs
+peekabot_demo_scene
+peekabot_demo_scene.zip
+*.safetensors

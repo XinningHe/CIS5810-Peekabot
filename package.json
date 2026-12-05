@@ -2,7 +2,8 @@
   "name": "peekabot-map-validation",
   "private": true,
   "scripts": {
-    "test:browser": "node scripts/validate_browser.cjs"
+    "test:unit": "node validation/studio-unit.mjs",
+    "test:browser": "node validation/studio-browser.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

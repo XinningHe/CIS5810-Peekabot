@@ -1,3 +1,5 @@
+> Historical research reference. For the current imported-scene workflow see [Studio](PEEKABOT_STUDIO.md) and the [README](../../README.md). Retired UI and commands are available in the [pre-cleanup snapshot](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7).
+
 # Visible-surface metric depth — iteration 3
 
 **Purpose:** click a visible surface, estimate its camera-axis depth, and compute
@@ -329,7 +331,7 @@ PEEKABOT_BROWSER_TESTS=1 .venv-runtime/bin/python -m pytest tests/depth/test_htt
 ```
 
 ```sh
-.venv-runtime/bin/node scripts/test_depth_ui.cjs
+# Retired UI check: use the pre-cleanup snapshot for this historical test.
 ```
 
 The browser tests use injected depth/perception and validate wiring only. The

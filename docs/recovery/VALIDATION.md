@@ -1,3 +1,5 @@
+> Historical research reference. For the current imported-scene workflow see [Studio](PEEKABOT_STUDIO.md) and the [README](../../README.md). Retired UI and commands are available in the [pre-cleanup snapshot](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7).
+
 # Validation
 
 This page separates reported branch checks from task performance. Test counts
@@ -69,7 +71,7 @@ From a configured inference environment at the repository root:
 ```sh
 .venv-runtime/bin/python -m pytest
 .venv-runtime/bin/python scripts/run_integration_checks.py
-node scripts/test_pipeline_ui.cjs
+# Retired UI check: use the pre-cleanup snapshot for this historical test.
 ```
 
 For the opt-in Chromium test:

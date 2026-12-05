@@ -1,3 +1,5 @@
+> Historical research reference. For the current imported-scene workflow see [Studio](PEEKABOT_STUDIO.md) and the [README](../../README.md). Retired UI and commands are available in the [pre-cleanup snapshot](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7).
+
 # Atlas × Peekabot active-perception workstation
 
 Use the `feature/active-perception-e2e` branch in both repositories. Peekabot
@@ -10,7 +12,7 @@ browser renders bounded previews of the resulting artifacts.
 From Peekabot, with native arm64 Python 3.11 and the sibling `Robotics` checkout:
 
 ```sh
-bash scripts/workstation.sh setup
+bash scripts/workstation.sh setup --with-offline-models
 bash scripts/workstation.sh launch
 ```
 
@@ -117,8 +119,8 @@ Run the full repository suites and browser checks:
 .venv-runtime/bin/python -m pytest -ra
 PYTHONPATH=../Robotics/Atlas/src .active-perception/atlas-venv/bin/python -m pytest -ra ../Robotics/Atlas
 node --check peekabot/web/static/active_perception.js
-node scripts/test_pipeline_ui.cjs
-node scripts/test_depth_ui.cjs
+# Retired UI check: use the pre-cleanup snapshot for this historical test.
+# Retired UI check: use the pre-cleanup snapshot for this historical test.
 ```
 Record camera poses and target ground truth independently. Keep the runtime
 JSONL, scan and recordings local. Separate held-out spatial truth and manual

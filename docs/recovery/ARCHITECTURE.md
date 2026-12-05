@@ -1,3 +1,5 @@
+> Historical research reference. For the current imported-scene workflow see [Studio](PEEKABOT_STUDIO.md) and the [README](../../README.md). Retired UI and commands are available in the [pre-cleanup snapshot](https://github.com/XinningHe/CIS5810-Peekabot/tree/c999257de25b006b503b7d95b610acd6b9326ae7).
+
 # Recovery architecture
 
 Peekabot now includes real OSNet selected-person verification and Colin's
@@ -136,7 +138,7 @@ One local operator and one Uvicorn worker share in-memory state. REST writes and
 
 Core geometry/planning/supervisor use the Python standard library. The repository retains NumPy/PyYAML for detector contracts. FastAPI/Pydantic supply typed REST boundaries, Uvicorn serves ASGI, and vanilla canvas/fetch displays the map. The optional YOLO/OpenCV native client keeps the repository's existing model dependencies. No Astra or paid API is called.
 
-See [API.md](API.md) for every public interface and [API_REFERENCE.md](API_REFERENCE.md) for generated signatures including internal helpers. See [VALIDATION.md](VALIDATION.md) for what actually ran and what remains unverified.
+See [API.md](API.md) for every public interface and the locally generated `API_REFERENCE.md` for generated signatures including internal helpers. See [VALIDATION.md](VALIDATION.md) for what actually ran and what remains unverified.
 
 ## Local metric-depth path
 

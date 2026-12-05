@@ -104,6 +104,11 @@ PY
 
 case ${1:-launch} in
 setup)
+    if [[ $# -gt 2 || ( $# -eq 2 && $2 != --with-offline-models ) ]]; then
+        printf 'Usage: bash scripts/workstation.sh setup [--with-offline-models]\n' >&2
+        exit 2
+    fi
+    offline_models=${2:-}
     bootstrap_python=${PYTHON311:-python3.11}
     check_python "$bootstrap_python"
     if [[ ! -f "$atlas_root/pyproject.toml" ]]; then
@@ -112,39 +117,41 @@ setup)
     fi
     ensure_venv "$repo/.venv-runtime"
     ensure_venv "$(dirname -- "$(dirname -- "$ATLAS_PYTHON")")"
-    ensure_venv "$(dirname -- "$(dirname -- "$MAPANYTHING_PYTHON")")"
 
     native_torch=('torch==2.15.0' 'torchvision==0.29.2')
     "$live_python" -m pip install wheel 'setuptools>=68' 'numpy==1.26.4' \
         "${native_torch[@]}" 'opencv-python==4.11.0.86' 'Cython>=3,<4' \
         'scipy>=1.11,<2' 'h5py>=3,<4' 'yacs>=0.1.8,<1' 'gdown>=5,<7' 'tb-nightly==2.21.0a20251023' \
-        -e '.[depth,test,video,web,yolo]'
+        -e '.[test,video,web,yolo]'
     install_torchreid
     "$live_python" -m pip check
 
     install_atlas "$ATLAS_PYTHON" geometry
     "$ATLAS_PYTHON" -m pip check
-    pinned_checkout https://github.com/facebookresearch/map-anything.git "$MAPANYTHING_SOURCE" "$MAPANYTHING_REVISION"
-    pinned_checkout https://github.com/facebookresearch/dinov2.git \
-        "$TORCH_HOME/hub/facebookresearch_dinov2_main" 7764ea0f912e53c92e82eb78a2a1631e92725fc8
-    "$MAPANYTHING_PYTHON" -m pip install 'torch==2.9.1' 'torchvision==0.24.1' \
-        'torchaudio==2.9.1' 'numpy==2.4.6' -e "$MAPANYTHING_SOURCE"
-    install_atlas "$MAPANYTHING_PYTHON" reconstruction
-    "$MAPANYTHING_PYTHON" -m pip check
-
     download_weight https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n.pt \
         "$repo/yolo11n.pt" 0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1
     download_weight https://huggingface.co/kaiyangzhou/osnet/resolve/a5c5cc037c24235cda3b21085b93ad77c9616224/osnet_x0_25_msmt17_combineall_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip_jitter.pth \
         "$repo/.venv-runtime/models/osnet_x0_25_msmt17.pth" cf55163d78fc44c62c82f85ab62d39f10438679b5abe8c698ae08cfa84aa6e18
-    pinned_checkout https://github.com/DepthAnything/Depth-Anything-V2.git \
-        "$repo/.depth-models/source" a561b849ebae10a6f5ef49e26c83cbbcd36c71bf
-    download_weight https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/3bc65d4e14a6786a61acec16453c50e12bf5f338/depth_anything_v2_metric_hypersim_vits.pth \
-        "$repo/.depth-models/depth_anything_v2_metric_hypersim_vits.pth" b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545
-    map_hub=https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a
-    download_weight "$map_hub/config.json" "$MAPANYTHING_MODEL/config.json" \
-        65701d09d99ed37a21d295f0d138978b3d584ab3bccdbcb4a2853da212b676c5
-    download_weight "$map_hub/model.safetensors" "$MAPANYTHING_MODEL/model.safetensors" \
-        fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201
+    if [[ "$offline_models" == "--with-offline-models" ]]; then
+        ensure_venv "$(dirname -- "$(dirname -- "$MAPANYTHING_PYTHON")")"
+        pinned_checkout https://github.com/facebookresearch/map-anything.git "$MAPANYTHING_SOURCE" "$MAPANYTHING_REVISION"
+        pinned_checkout https://github.com/facebookresearch/dinov2.git \
+            "$TORCH_HOME/hub/facebookresearch_dinov2_main" 7764ea0f912e53c92e82eb78a2a1631e92725fc8
+        "$MAPANYTHING_PYTHON" -m pip install 'torch==2.9.1' 'torchvision==0.24.1' \
+            'torchaudio==2.9.1' 'numpy==2.4.6' -e "$MAPANYTHING_SOURCE"
+        install_atlas "$MAPANYTHING_PYTHON" reconstruction
+        "$MAPANYTHING_PYTHON" -m pip check
+
+        pinned_checkout https://github.com/DepthAnything/Depth-Anything-V2.git \
+            "$repo/.depth-models/source" a561b849ebae10a6f5ef49e26c83cbbcd36c71bf
+        download_weight https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/3bc65d4e14a6786a61acec16453c50e12bf5f338/depth_anything_v2_metric_hypersim_vits.pth \
+            "$repo/.depth-models/depth_anything_v2_metric_hypersim_vits.pth" b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545
+        map_hub=https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a
+        download_weight "$map_hub/config.json" "$MAPANYTHING_MODEL/config.json" \
+            65701d09d99ed37a21d295f0d138978b3d584ab3bccdbcb4a2853da212b676c5
+        download_weight "$map_hub/model.safetensors" "$MAPANYTHING_MODEL/model.safetensors" \
+            fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201
+    fi
     ;;
 launch)
     if [[ ! -x "$live_python" ]]; then
@@ -156,7 +163,7 @@ launch)
     exec "$live_python" -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port "${PORT:-8000}" --workers 1
     ;;
 *)
-    printf 'Usage: bash scripts/workstation.sh [setup|launch]\n' >&2
+    printf 'Usage: bash scripts/workstation.sh [setup [--with-offline-models]|launch]\n' >&2
     exit 2
     ;;
 esac

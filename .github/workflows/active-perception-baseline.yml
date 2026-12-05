@@ -1,7 +1,7 @@
 name: Active perception baseline (CPU)
 on:
   push:
-    branches: ["feature/atlas-active-3d-perception", "feature/active-perception-e2e", "fix/peekabot-recovery-stabilization"]
+    branches: ["feature/atlas-active-3d-perception", "feature/active-perception-e2e", "fix/peekabot-recovery-stabilization", "integration/active-perception-stabilized"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,9 +43,6 @@ jobs:
         run: python -m pytest -ra
       - name: Existing JavaScript guards
         run: |
-          node --check peekabot/web/static/active_perception.js
-          node scripts/test_pipeline_ui.cjs
-          node scripts/test_depth_ui.cjs
           node validation/studio-unit.mjs
       - name: Studio browser regression (mocked APIs)
         run: |

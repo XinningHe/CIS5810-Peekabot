@@ -38,7 +38,10 @@ htmlcov/
 # Local web validation
 node_modules/
 .ruff_cache/
-validation/
+validation/*
+!validation/studio-unit.mjs
+!validation/studio-browser.cjs
+!validation/browser-workstation.cjs
 build/
 dist/
 
@@ -50,3 +53,12 @@ camera_calibrations/
 # Private room scans, surveyed maps and live beliefs
 active_perception_runs/
 .active-perception/
+
+# Generated API references (regenerate from current source when needed).
+/docs/recovery/API_REFERENCE.md
+/docs/recovery/openapi.json
+*.safetensors
+/peekabot_demo_scene/
+/peekabot_demo_scene.zip
+playwright-report/
+test-results/

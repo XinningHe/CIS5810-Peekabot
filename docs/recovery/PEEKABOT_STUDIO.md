@@ -7,7 +7,11 @@ The backend APIs remain available for experiments and tests.
 
 ## External scene contract
 
-Import a prepared Peekabot scene ZIP (e.g. peekabot_demo_scene.zip). The frontend
+Import a prepared Peekabot scene ZIP (e.g. peekabot_demo_scene.zip), with
+`scene_external.npz` and `voxels_demo.npz` at its root or inside `peekabot_demo_scene/`.
+The exact array shapes, metadata and validation rules are in
+[`external_scene.py`](../../peekabot/web/external_scene.py) and its
+[contract tests](../../tests/web/test_external_scene.py). A bare GLB is not accepted. The frontend
 adapter expects POST /api/v1/atlas/import-scene with the original ZIP as the
 request body (Content-Type: application/zip), with the current run ID in the
 query string (empty if no session). Maximum 64 MiB. The server checks the active
@@ -39,25 +43,7 @@ Run node validation/studio-unit.mjs and node validation/studio-browser.cjs
 (with Playwright and server running). The browser test mocks the implemented
 import contract; physical camera and actual package import need integration tests.
 
-## Historical stabilization baseline (superseded by estimated demonstration below)
-
-The Select target control opens the exact analyzed frame. Click an observed
-person box there; the original run, epoch, frame token and track ID are sent to
-the existing enrollment API. Raw live video is never used for selection.
-The server retains authority over frame expiry and enrollment validity.
-
-The recovery display consumes only the live, current-pose, matching-map metric
-belief returned by the server. Observed trail, short forecast, search uncertainty
-and simulated/candidate paths use separate layers; no short forecast is drawn
-in search-only mode. Estimated imported geometry remains unlocalized and does
-not unlock the surveyed backend. This is not the operator-confirmed pose
-implementation and does not execute a recovery candidate.
-
-Both stabilization tips are merged in integration/active-perception-stabilized;
-the canonical branch remains unchanged pending full paired regression and
-the external-scene pose/tracking contract.
-
-## Estimated demonstration workflow (integration staging)
+## Current estimated demonstration workflow
 
 Import a scene. Studio displays a sampled source point cloud independently
 of the Atlas planning map. The latter is exported by Atlas from the exact
@@ -69,8 +55,8 @@ the first mapped occupied cell on the hypothetical camera-to-belief-mean ray;
 unknown space before an occupied cell prevents attribution. This is not a
 semantic obstacle detector or proof of why a person disappeared.
 
-Place camera, drag heading arrow, adjust height/tilt/FOV, confirm the assumed
-pose, start camera, confirm the feet proxy and enroll a target. Self-enroll
+Start the camera, place camera, drag heading arrow, adjust height/tilt/FOV,
+confirm the assumed pose, confirm the feet proxy and enroll a target. Self-enroll
 uses a five-second countdown and three distinct fresh samples of a sole
 observed track. Analysis and target selection replace the native feed in the
 same viewport. Voice cues are optional. Spatial tracking uses the existing
