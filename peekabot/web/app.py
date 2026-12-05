@@ -249,6 +249,11 @@ def create_app(
         """Output: real video/identity/recovery dashboard and separate map simulation."""
         return FileResponse(static / "index.html")
 
+    @app.get("/peekabot", include_in_schema=False)
+    def peekabot_studio():
+        """Serve the modular Peekabot workspace."""
+        return FileResponse(static / "studio" / "index.html")
+
     @app.get("/active-perception", include_in_schema=False)
     def active_perception_ui():
         """Serve the combined Atlas and Peekabot workstation."""
