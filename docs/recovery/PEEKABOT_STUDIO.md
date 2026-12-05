@@ -1,45 +1,39 @@
-# Peekabot spatial perception workspace
+# Peekabot
 
-Open http://localhost:8000/peekabot after launching the existing workstation.
-The old /active-perception and / routes remain unchanged.
+Open http://localhost:8000/peekabot. One continuous workspace: live physical camera
+on the left, imported world geometry on the right. No scanning or reconstruction
+controls on this route. Legacy workflows remain at /active-perception.
 
-Reconstruct: choose video or scan webcam; confirm static room, then reconstruct.
-Capture keyframes and inference budget are independent (6-view default).
-The source pane shows local video, capture frames or selected RGB evidence.
-The native WebGL viewport supports GPU depth testing, orbit, shift-drag pan,
-zoom, fit, model-Z view, point density and camera frustums. Model Z is not
-assumed to be gravity. Point data and coordinate frames are not modified.
-A saved scene restores processed RGB views; original video playback is
-browser-session-local. Use Refresh preview for older saved artifacts.
-One page contains capture, reconstruction and live camera controls. Start the camera
-without switching tabs; the reconstructed world remains mounted. Live video uses
-native captured pixel dimensions, a latest-frame camera buffer and an independent
-JPEG encoder/stream. The actual frame rate depends on the camera, encoding and
-browser; no fixed FPS or sensor-native mode is guaranteed. Inspect the separate
-analyzed-frame detail for exact-token detections. No boxes are copied onto newer
-raw frames. Stopping clears the raw stream. Keyframe selection highlights the
-camera pose without replacing a live feed. Enrollment, metric localization,
-motion and recovery integration remain pending in the new frontend.
+## External scene contract
 
-Module boundaries: core.js owns API, shared state and gates; scene.js owns
-display-only GPU geometry; evidence.js owns media; workspaces.js contains
-registry plugins (id, label, render(ctx) returning actions, steps and notes);
-main.js composes the shell, timeline, settings and controls; studio.css defines
-the responsive visual system. Register a future module in main.js. Modules contribute to the same page; no workspace tabs. Publish
-validated line overlays using scene.setLayer(id,{positions,colors,visible})
-with matching Float32Array triples, pairs of vertices per segment. Overlay
-layers clear when the artifact changes. Plugins must republish only current
-world-frame evidence; do not equate model units with verified metres.
+Import a prepared Peekabot scene ZIP (e.g. peekabot_demo_scene.zip). The frontend
+adapter expects POST /api/v1/atlas/import-scene with the original ZIP as the
+request body (Content-Type: application/zip), with the current run ID in the
+query string (empty if no session). Maximum 64 MiB. The server checks the active
+scene before and after staging; validates versioned NPZ artifacts, geometry,
+proper rotations and estimated occupancy; then atomically creates a new saved
+scene. The UI uses the existing status and cloud endpoints and the completed
+import_scene stage. Legacy completed reconstruction previews also work.
+Imported scene geometry is estimated, read-only in the surveyed workflow,
+and does not establish a measured webcam pose or physical safety.
 
-No reconstruction or tracking algorithm changes. Independent preview is opt-in;
-legacy camera and recorded-video processing remain on the original acquisition path.
-The scan-job diagnostic preview remains separate and bounded. No CDN, build system or new
-runtime package. If WebGL fails, use the legacy workspace.
-Run node validation/studio-unit.mjs and, with Playwright installed and local
-server running, node validation/studio-browser.cjs (mock APIs, not hardware).
-Run existing Python regression suites separately; validate actual phone-video
-geometry and MPS execution on the Mac. Browser tests are not hardware tests.
+The viewport renders the server's RGB point-cloud preview, not a GLB mesh.
+It preserves actual geometry coordinates. A scale is labeled validated only
+when the backend returns metric=true. Z view is model Z, not an inferred floor.
+The live webcam uses the native-resolution independent JPEG stream; analyzed
+frames are available in a separate collapsed inspector. Stop before importing
+or opening another scene. No target or planned path is fabricated.
 
-## Imported demo scene (estimated geometry)
+## Extension points
 
-In Reconstruct, use **Import scene** and choose the prepared Peekabot scene ZIP (64 MiB maximum). This creates a new saved scene without MapAnything, PnP or a live camera. The importer reads only the two versioned NPZ artifacts, validates array headers, finite geometry, proper rotations, matching provenance and estimated occupancy, assigns a fresh map ID and generates a 36k-point preview. Existing scenes remain unchanged. Load the saved imported demo scene using the normal dropdown. Imported scenes cannot use surveyed reconstruction/track stages. The capture poses are not webcam poses; the map is estimated and is not physically safety validated. Operator-confirmed pose, Atlas state-machine adapter and live recovery remain pending; do not treat a preview as a successful tracking demo.
+core.js: API, state store, revision gating. scene.js: GPU display and overlay
+layers; evidence.js: independent live camera and exact analyzed frame.
+workspaces.js: composable feature modules (id, label, render(ctx)), returning
+actions/notes, registered in main.js. Localization, belief and planner modules
+can contribute controls and scene.setLayer(...) without navigation or replacing
+the viewports. Keep estimated/assumed poses distinct from measured evidence.
+No backend reconstruction or tracking changes in this UI commit.
+
+Run node validation/studio-unit.mjs and node validation/studio-browser.cjs
+(with Playwright and server running). The browser test mocks the implemented
+import contract; physical camera and actual package import need integration tests.

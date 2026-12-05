@@ -1,45 +1,57 @@
-import {Api,Store,Registry,gates,stageLabel,checkedVideo,evidenceMode} from "./core.js";
+import {Api,Store,Registry,gates,stageLabel,checkedScene,evidenceMode} from "./core.js";
 import {Scene} from "./scene.js";
 import {Evidence} from "./evidence.js";
-import {reconstruct,observe,recover} from "./workspaces.js";
-const el=id=>document.getElementById(id),api=new Api(),store=new Store(api),registry=new Registry().register(reconstruct).register(observe).register(recover);
-let mode=null,selected=null,lastCloud=undefined,lastRun=undefined,savedKey="",actionKey="",graphicsError="",intent=null;
+import {sceneImport,observe} from "./workspaces.js";
+const el=id=>document.getElementById(id),api=new Api(),store=new Store(api),registry=new Registry().register(sceneImport).register(observe);
+let mode=null,lastCloud=undefined,lastRun=undefined,savedKey="",actionKey="",graphicsError="";
 const scene=new Scene(el("world"),msg=>{graphicsError=msg;queueMicrotask(render);}),evidence=new Evidence(el,api);
-function number(id,min,max){const n=el(id).valueAsNumber;if(!Number.isInteger(n)||n<min||n>max)throw Error("Enter "+id+" between "+min+" and "+max);return n;}
+function number(id,min,max){const n=el(id).valueAsNumber;if(!Number.isInteger(n)||n<min||n>max)throw Error("Invalid "+id);return n;}
 const allow=()=>gates(store.online?store.state:{},store.pending),act=body=>store.run(()=>api.action(body));
 function actions(items){const key=JSON.stringify(items.map(({label,enabled,primary,stop})=>({label,enabled,primary,stop})));if(actionKey!==key){actionKey=key;el("actions").replaceChildren(...items.map(i=>{const b=document.createElement("button");b.textContent=i.label;b.className=i.primary?"primary":i.stop?"stop":"";b.disabled=!i.enabled;return b;}));}Array.from(el("actions").children).forEach((b,i)=>b.onclick=items[i].run);}
-let stepsKey="";
-function steps(items){const key=JSON.stringify(items);if(key===stepsKey)return;stepsKey=key;el("steps").replaceChildren(...items.map(([label,done,current],i)=>{const n=document.createElement("div"),b=document.createElement("b");n.className="step"+(done?" done":"")+(current?" current":"");b.textContent=done?"✓":String(i+1);n.append(b,document.createTextNode(label));return n;}));}
 const choose=()=>{if(allow().import)el("file").click();};
-const sceneFile=document.createElement("input");sceneFile.type="file";sceneFile.accept=".zip";sceneFile.hidden=true;document.body.append(sceneFile);
-const chooseScene=()=>{if(allow().sceneImport)sceneFile.click();};
-sceneFile.onchange=()=>{const f=sceneFile.files?.[0];sceneFile.value="";if(!f||!allow().sceneImport)return;const run=store.state.run;store.run(()=>api.importScene(run,f));};
-function context(){return {el,api,store,scene,mode,allow:allow(),act,choose,chooseScene,confirmCapture,number};}
-function renderEvidence(s,f){
-  const next=evidenceMode(s,store.online);
-  if(next!==mode){evidence.leave();mode=next;if(mode==="live"){evidence.empty("Opening live camera","Waiting for native-resolution frames.");el("source-title").textContent="Physical camera";el("source-caption").textContent="No current observation";}}
-  el("choose").disabled=!allow().import;
-  el("analysis").hidden=mode!=="live";
-  if(mode==="live"){el("choose").hidden=true;evidence.live();}
-  else if(mode==="offline"){el("choose").hidden=true;evidence.empty("Local server disconnected","Reconnect to resume current evidence.");el("source-title").textContent="Evidence";el("source-state").textContent="Offline";el("source-caption").textContent="No current observation";}
-  else evidence.capture(s,f,store.key);
-}
-function renderModules(){const r=registry.collect(context());actions(r.actions);steps(r.steps);el("integration").textContent=r.notes.join(" ");el("integration").hidden=!r.notes.length;}
-function confirmCapture(kind,file=null){if(!allow()[kind==="webcam"?"scan":"import"])return;try{if(file)checkedVideo(file);}catch(e){store.error=e.message;store.emit();return;}intent={kind,file,run:store.state.run};el("confirm-title").textContent=file?"Import "+file.name:"Capture a static room";el("static").checked=false;el("continue").disabled=true;el("confirm").returnValue="";el("confirm").showModal();}
-el("static").onchange=()=>el("continue").disabled=!el("static").checked;
-el("confirm").onclose=()=>{const i=intent;intent=null;if(!i||el("confirm").returnValue!=="confirm"||!el("static").checked||i.run!==store.state.run)return;if(!allow()[i.kind==="webcam"?"scan":"import"])return;store.run(async()=>{const n=number("keyframes",3,24),camera=number("camera",0,20);if(!store.state.run)store.accept(await api.action({task:"new"}));if(i.file){evidence.setFile(i.file,store.state.run);store.emit();try{return await api.upload(store.state.run,i.file,n);}catch(e){evidence.reset();throw e;}}return api.action({task:"scan",camera,keyframes:n,static_room:true,preview:true});});};
-el("file").onchange=()=>{const f=el("file").files?.[0];el("file").value="";if(f)confirmCapture("video",f);};el("choose").onclick=choose;
-const drop=el("drop-zone");drop.ondragover=e=>{e.preventDefault();if(allow().import)drop.classList.add("dragover");};drop.ondragleave=()=>drop.classList.remove("dragover");drop.ondrop=e=>{e.preventDefault();drop.classList.remove("dragover");const f=e.dataTransfer.files?.[0];if(f&&allow().import)confirmCapture("video",f);};
-el("new").onclick=()=>{if(allow().new&&(!store.state.run||confirm("Create a new scene? Saved files are retained.")))act({task:"new"});};el("load").onclick=()=>{if(allow().load&&el("saved").value)act({task:"load",run:el("saved").value});};el("saved").onchange=render;
+function importFile(file){if(!allow().import)return;store.run(async()=>{checkedScene(file);return api.importScene(store.state.run,file);});}
+el("file").onchange=()=>{const f=el("file").files?.[0];el("file").value="";if(f)importFile(f);};el("choose").onclick=choose;
+const drop=el("drop-zone");drop.ondragover=e=>{e.preventDefault();if(allow().import)drop.classList.add("dragover");};drop.ondragleave=()=>drop.classList.remove("dragover");drop.ondrop=e=>{e.preventDefault();drop.classList.remove("dragover");const f=e.dataTransfer.files?.[0];if(f)importFile(f);};
+el("load").onclick=()=>{if(allow().load&&el("saved").value)act({task:"load",run:el("saved").value});};el("saved").onchange=render;
 function toggle(b,s,force){const on=force??el(s).hidden;el(s).hidden=!on;el(b).setAttribute("aria-expanded",String(on));}
 el("settings-toggle").onclick=()=>toggle("settings-toggle","settings");el("settings-close").onclick=()=>toggle("settings-toggle","settings",false);el("layers-toggle").onclick=()=>toggle("layers-toggle","layers");document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!el("settings").hidden){toggle("settings-toggle","settings",false);el("settings-toggle").focus();}});
 el("fit").onclick=()=>scene.fit();el("top").onclick=()=>scene.orient(true);el("orbit").onclick=()=>scene.orient(false);for(const id of ["points","cameras","density","size"])el(id).oninput=()=>{scene.configure({points:el("points").checked,cameras:el("cameras").checked,density:Number(el("density").value),size:Number(el("size").value)});render();};
 const splitter=el("splitter"),workspace=el("workspace");let split=.5,drag=false;function setSplit(x){split=Math.max(.28,Math.min(.72,x));workspace.style.setProperty("--split","minmax(0,"+split*100+"fr) 8px minmax(0,"+(1-split)*100+"fr)");splitter.setAttribute("aria-valuenow",String(Math.round(split*100)));}setSplit(.5);splitter.onpointerdown=e=>{drag=true;splitter.setPointerCapture(e.pointerId);};splitter.onpointermove=e=>{if(drag){const r=workspace.getBoundingClientRect();setSplit((e.clientX-r.left)/r.width);}};for(const ev of ["pointerup","pointercancel","lostpointercapture"])splitter.addEventListener(ev,()=>drag=false);splitter.onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();setSplit(split+(e.key==="ArrowLeft"?-.03:.03));}};
-function select(i){selected=i;scene.select(i);for(const b of el("frames").children)b.setAttribute("aria-pressed",String(b.dataset.index===String(i)));render();}
-el("clear-selection").onclick=()=>select(null);
-function timeline(){const c=store.cloud;if(c===lastCloud)return;lastCloud=c;selected=null;scene.setCloud(c);const root=el("frames");root.replaceChildren();for(const f of c?.frames||[]){const b=document.createElement("button");b.className="frame";b.dataset.index=String(f.index);b.setAttribute("aria-pressed","false");if(f.image&&/^data:image\/(jpeg|png);base64,/.test(f.image)){const im=document.createElement("img");im.src=f.image;im.alt="Processed RGB view "+(f.index+1);b.append(im);}const cap=document.createElement("span");cap.textContent=String(f.index+1).padStart(2,"0")+" · "+Math.round(100*f.valid_fraction)+"% valid";b.append(cap);b.onclick=()=>select(selected===f.index?null:f.index);root.append(b);}if(!root.children.length){const p=document.createElement("p");p.className="muted";p.textContent=c?.demo?"Imported fused scene; no original per-view images.":"Processed views appear after reconstruction. Refresh older previews if necessary.";root.append(p);}}
-function quality(){const s=store.state,r=store.cloud?.reconstruction,items=[];if(r){if(Number.isFinite(r.valid_fraction))items.push(["Valid pixels",Math.round(100*r.valid_fraction)+"%"]);if(store.cloud?.demo)items.push(["Source","Imported fused cloud"],["Geometry",r.total_valid_points?.toLocaleString()+" points"]);else items.push(["RGB association",r.input_rgb_verified===true?"Verified":"Not verified"]);if(Number.isFinite(r.relative_camera_span))items.push(["Predicted span / range",(100*r.relative_camera_span).toFixed(1)+"%"]);if(Number.isFinite(r.reconstructed_view_count))items.push(["Views used",r.reconstructed_view_count+" / "+r.source_view_count]);if(Number.isFinite(r.inference_seconds))items.push(["Inference",r.inference_seconds.toFixed(1)+" s"]);if(r.device)items.push(["Device",r.device]);}if(s.scan_selection)items.push(["Video coverage",Math.round(100*s.scan_selection.coverage_fraction)+"%"]);el("quality").replaceChildren(...items.map(([k,v])=>{const n=document.createElement("span"),b=document.createElement("strong");b.textContent=v;n.append(k+" ",b);return n;}));if(!items.length)el("quality").textContent="Checks become available after capture and reconstruction.";const warnings=[...(s.scan_selection?.warnings||[]),...(r?.warnings||[])];el("warnings").hidden=!warnings.length;el("warnings").textContent=warnings.join(" ");}
-function render(){const s=store.state,c=store.cloud,a=allow();if(s.run!==lastRun){lastRun=s.run;if(evidence.run!==s.run)evidence.reset();selected=null;el("camera").value=s.camera??0;}el("connection").dataset.online=String(store.online);el("connection").textContent=store.online?"Local runtime":"Disconnected";el("scene-name").textContent=s.run?"Scene "+s.run.slice(0,8):"Untitled scene";el("status").textContent=(store.pending?"Submitting request…":stageLabel(s));el("error").textContent=store.error||s.error||graphicsError||"";el("error").hidden=!el("error").textContent;
-const saved=s.saved||[],key=JSON.stringify(saved);if(savedKey!==key){const prev=el("saved").value;savedKey=key;el("saved").replaceChildren(new Option("Saved scenes…",""),...saved.map(v=>new Option(v.run.slice(0,8)+" · "+(v.completed.includes("import_scene")?"imported demo":v.completed.includes("reconstruct")?"reconstructed":v.completed.includes("scan")?"captured":"empty"),v.run)));if(saved.some(v=>v.run===prev))el("saved").value=prev;}el("new").disabled=!a.new;el("load").disabled=!a.load||!el("saved").value;el("saved").disabled=!a.load;timeline();const f=c?.frames?.find(v=>v.index===selected);el("clear-selection").hidden=!f;el("frame-count").textContent=(c?.frames?.length||0)+" views";el("inspector").hidden=!f;el("inspector").textContent=f?"View "+(f.index+1)+" · "+f.source+" · "+Math.round(100*f.valid_fraction)+"% valid"+(Number.isFinite(f.translation_from_previous)?" · Δ position "+f.translation_from_previous.toPrecision(3)+(c.metric?" m":" model units"):"")+(Number.isFinite(f.rotation_from_previous_deg)?" · Δ rotation "+f.rotation_from_previous_deg.toFixed(1)+"°":""):"";
-el("metric").textContent=c?((c.demo===true?"Estimated demo scene":c.metric===true?"Metric anchor gate passed":"Scale unvalidated")+(store.online?"":" · cached")):"No scene";el("metric").style.color=c&&c.metric!==true?"var(--warn)":"";const ready=!!c?.points?.length&&!graphicsError;for(const id of ["world-tools","axes"])el(id).hidden=!ready;el("world-empty").hidden=ready;el("axes").textContent=c?.demo===true?"Estimated world axes · metres · not surveyed":c?.metric===true?"Surveyed world axes · metres":"Model axes · orientation unverified";el("world-title").textContent=graphicsError?"Graphics unavailable":s.busy&&s.stage==="reconstruct"?"Reconstructing geometry":c?"No valid points":"Your world model appears here";el("world-text").textContent=graphicsError?graphicsError+" Use the legacy workstation.":s.busy&&s.stage==="reconstruct"?"Processing selected views. See job output below.":"Reconstruct selected views to inspect real 3D geometry.";el("world-caption").textContent=c?(el("points").checked?Math.min(c.points.length,Number(el("density").value)).toLocaleString()+" preview points":"RGB points hidden")+" · Orbit / shift-drag pan / zoom":"Waiting for reconstruction";el("export").hidden=!(store.online&&c?.metric===true&&s.completed?.includes("align"));quality();el("runtime").textContent=[s.runtime?.atlas?.configured?"Atlas configured":s.runtime?.atlas?.detail,s.runtime?.reconstruction?.configured?"MapAnything configured":s.runtime?.reconstruction?.detail].filter(Boolean).join(" · ");el("log").textContent=s.log||"No job output.";renderEvidence(s,f);renderModules();}
+function renderEvidence(s){
+  const next=evidenceMode(s,store.online);
+  if(next!==mode){evidence.leave();mode=next;}
+  el("analysis").hidden=mode!=="live";
+  if(mode==="live"){evidence.live();return;}
+  evidence.empty(mode==="offline"?"Disconnected":"Camera off",mode==="offline"?"Reconnect to the local server.":"Start camera to observe.");
+  el("source-state").textContent=mode==="offline"?"Offline":"Off";el("source-caption").textContent="No live image";el("camera-evidence").textContent="—";
+}
+function render(){
+  const s=store.state,c=store.cloud,a=allow();
+  if(s.run!==lastRun){lastRun=s.run;el("camera").value=s.camera??0;}
+  el("connection").dataset.online=String(store.online);el("connection").textContent=store.online?"Local":"Offline";
+  el("scene-name").textContent=s.run?(s.completed?.includes("import_scene")?"Imported ":"Scene ")+s.run.slice(0,8):"No scene";
+  el("status").textContent=store.pending?"Working…":stageLabel(s);
+  el("error").textContent=store.error||s.error||graphicsError||"";el("error").hidden=!el("error").textContent;
+  const saved=s.saved||[],key=JSON.stringify(saved);
+  if(savedKey!==key){const prev=el("saved").value;savedKey=key;el("saved").replaceChildren(new Option("Saved scenes",""),...saved.filter(v=>v.run&&v.completed?.some(stage=>["import_scene","reconstruct"].includes(stage))).map(v=>new Option(v.run.slice(0,8)+(v.completed.includes("import_scene")?" · imported":""),v.run)));if(saved.some(v=>v.run===prev))el("saved").value=prev;}
+  el("load").disabled=!a.load||!el("saved").value;el("saved").disabled=!a.load;el("choose").disabled=!a.import;
+  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);}
+  const ready=!!c?.points?.length&&!graphicsError;
+  el("world-empty").hidden=ready;el("world-tools").hidden=!ready;el("layers-toggle").disabled=!ready;
+  el("choose").hidden=!!graphicsError||!!store.pending||!!s.busy;
+  el("world-title").textContent=graphicsError?"Graphics unavailable":store.pending||store.loading?"Loading scene…":c?"No valid geometry":"Import a scene";
+  el("world-text").textContent=graphicsError?"See diagnostics.":store.pending||store.loading?"":c?"The scene preview contains no points.":"Drop a Peekabot scene package here.";
+  el("metric").textContent=c?(c.demo===true?"Estimated scene":c.metric===true?"Metric validated":"Scale unvalidated")+(store.online?"":" · cached"):"No scene";
+  el("metric").style.color=c&&c.metric!==true?"var(--warn)":"";
+  el("world-caption").textContent=c?(el("points").checked?Math.min(c.points.length,Number(el("density").value)).toLocaleString()+" preview points":"Geometry hidden")+(c.demo===true?" · estimated metres":"")+" · Orbit / pan / zoom":"No geometry";
+  // A verified pose must come from the server. An assumed demo pose must not
+  // be labeled as measured. No invented target or recovery states.
+  el("pose").textContent=!store.online?"—":s.pose_current?"Pose available":"Unlocalized";
+  el("target").textContent=store.online&&s.belief?.belief?.status?String(s.belief.belief.status):"—";
+  el("recovery").textContent="—";
+  el("runtime").textContent=s.runtime?.atlas?.configured?"Atlas connected":"Atlas runtime unavailable";el("log").textContent=[...(c?.reconstruction?.warnings||[]),s.log||""].filter(Boolean).join("\n");
+  renderEvidence(s);
+  const r=registry.collect({el,api,store,scene,mode,allow:a,act,choose,number});
+  actions(r.actions);el("integration").textContent=r.notes.join(" ");el("integration").hidden=!r.notes.length;
+}
 store.subscribe(render);render();(async function poll(){await store.poll();setTimeout(poll,600);})();window.addEventListener("pagehide",()=>evidence.reset());
