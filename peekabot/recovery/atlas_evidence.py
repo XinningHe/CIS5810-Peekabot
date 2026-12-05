@@ -3,13 +3,15 @@ import math
 
 
 def frame_evidence(frame, accepted, target_uid, *, stationary, feet_proxy_enabled,
-                   motion_ns, source_kind):
+                   motion_ns, source_kind, height_landmarks=None, pose_diagnostics=None):
     """Serialize fresh identity evidence and label any usable bounding-box proxy."""
     width, height = frame.rgb.shape[1], frame.rgb.shape[0]
     result = dict(contract="atlas-frame/1", source_id=frame.source_id,
                   source_kind=source_kind, target_uid=target_uid,
                   image_size=[width, height], stationary=bool(stationary),
                   motion_ns=int(motion_ns), observation=None)
+    if pose_diagnostics is not None:
+        result["pose_diagnostics"]=pose_diagnostics
     if accepted is None or not target_uid:
         return result
     if (accepted.get("observed") is not True or
@@ -25,4 +27,6 @@ def frame_evidence(frame, accepted, target_uid, *, stationary, feet_proxy_enable
         uv=[(x1+x2)/2, y2], identity_accepted=True,
         footpoint_kind="bbox_bottom_proxy",
         feet_proxy_enabled=bool(feet_proxy_enabled and unclipped))
+    if height_landmarks is not None:
+        result["observation"]["height_landmarks"]=height_landmarks
     return result

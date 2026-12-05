@@ -58,6 +58,7 @@ class RealPipelineRuntime:
         from peekabot.tracker.byte_tracker import PersonTracker
 
         self.capture = self.detector = self.verifier = None
+        self.pose_evidence = None
         self.preview = None
         self.preview_sequence = 0
         self.capture_stamp_ns = None
@@ -104,6 +105,8 @@ class RealPipelineRuntime:
             )
             self.detector.warmup(frame_shape)
             self.verifier.warmup()
+            from peekabot.recovery.pose_evidence import PoseEvidence
+            self.pose_evidence=PoseEvidence(self.detector.resolved_device)
             if config.source == "webcam" and config.independent_preview:
                 from .live_preview import LatestCamera
 
@@ -181,6 +184,7 @@ class PipelineSession:
         self.engaged = False
         self.atlas_pose_generation = 0
         self.atlas_feet_proxy = None
+        self.atlas_height_enabled = False
         self.run_id = self.epoch = ""
         self._frames = OrderedDict()
         self._reference = None
@@ -218,6 +222,7 @@ class PipelineSession:
                 self.spatial = SpatialSession()
                 self.atlas_pose_generation += 1
                 self.atlas_feet_proxy = None
+                self.atlas_height_enabled = False
                 self._media_time = 0.0
                 self._last_published = None
                 self.log = next_log
@@ -398,6 +403,11 @@ class PipelineSession:
                         )
                     )
                 result, tracks = runtime.observations(frame)
+                pose_candidates,pose_error,pose_ms=[],None,0.
+                if self.atlas_height_enabled and getattr(runtime,"pose_evidence",None) is not None:
+                    pose_started=time.perf_counter_ns()
+                    pose_candidates,pose_error=runtime.pose_evidence.infer(bgr)
+                    pose_ms=(time.perf_counter_ns()-pose_started)/1e6
                 with self._control:
                     if self._stop.is_set():
                         break
@@ -429,11 +439,14 @@ class PipelineSession:
                     # Bounding-box bottom is a proxy, never a verified foot location.
                     from peekabot.recovery.atlas_evidence import frame_evidence
 
+                    from peekabot.recovery.pose_evidence import associate_landmarks
+                    landmarks=associate_landmarks(pose_candidates,accepted["bbox_xyxy"],[frame.rgb.shape[1],frame.rgb.shape[0]]) if accepted and self.atlas_height_enabled else []
                     self.log.write("atlas_frame", **frame_evidence(
                         frame, accepted, self.identity.memory.target_uid,
                         stationary=self.motion.stationary,
                         feet_proxy_enabled=(self.spatial.feet_visible if self.atlas_feet_proxy is None else self.atlas_feet_proxy),
                         motion_ns=motion_stamp, source_kind=self.config.source,
+                        height_landmarks=landmarks, pose_diagnostics=dict(error=pose_error,ms=pose_ms,candidates=len(pose_candidates)) if self.atlas_height_enabled else None,
                     ))
                     prediction = self.motion.update(
                         frame, accepted, motion_t_ns=motion_stamp
@@ -672,6 +685,7 @@ class PipelineSession:
             if not value:
                 self.atlas_pose_generation += 1
                 self.atlas_feet_proxy = False
+                self.atlas_height_enabled = False
                 self.spatial.invalidate("camera_moving")
             self._publish(prediction=None, spatial=self.spatial.view())
             return self.snapshot()
@@ -724,14 +738,15 @@ class PipelineSession:
                 raise ValueError("No fresh localization frame")
             return frame["jpeg"], self.run_id, self.config.camera, self.atlas_pose_generation
 
-    def atlas_set_proxy(self, run_id, generation, enabled):
+    def atlas_set_proxy(self, run_id, generation, enabled, *, height_assisted=False):
         """Separate explicit proxy assertion; no duplicate floor homography needed."""
         with self._control:
             self._guard_running(run_id, self.epoch)
             if generation != self.atlas_pose_generation or not self.motion.stationary:
                 raise ValueError("Camera pose invalidated; localize again")
             self.atlas_feet_proxy = bool(enabled)
-            self.log.write("operator_action", action="atlas_feet_proxy", value=bool(enabled))
+            self.atlas_height_enabled = bool(height_assisted)
+            self.log.write("operator_action", action="atlas_feet_proxy", value=bool(enabled),height_assisted=self.atlas_height_enabled)
             self._publish()
 
     def preview_feed(self, run_id):

@@ -522,8 +522,11 @@ class AtlasWorkflow:
                     raise ValueError("Import an estimated demo scene first")
                 if body.get("scene_run") != self.folder.name:
                     raise ValueError("Scene changed; place camera again")
-                if body.get("feet_proxy") is not True:
-                    raise ValueError("Explicitly confirm the visible-feet bounding-box proxy")
+                height=body.get("target_height_cm",184)
+                if type(height) not in (int,float) or not math.isfinite(height) or not 120<=height<=230:
+                    raise ValueError("Target height must be 120–230 cm")
+                if type(body.get("feet_proxy")) is not bool:
+                    raise ValueError("Specify whether complete-box feet proxy is enabled")
                 state = self.live.snapshot()
                 p = state.get("pipeline", {})
                 if (body.get("run_id") != p.get("run_id") or body.get("epoch") != state.get("epoch")
@@ -547,8 +550,19 @@ class AtlasWorkflow:
                 grid = cloud["planning_grid"]
                 ix,iy = (math.floor((pose["placement"][k]-grid["origin"][i])/grid["resolution"])
                          for i,k in enumerate(("x","y")))
-                if not (0<=ix<grid["shape"][0] and 0<=iy<grid["shape"][1] and grid["rows"][ix][iy]=="3"):
-                    raise ValueError("Place the camera on a traversable planning cell")
+                if not (0<=ix<grid["shape"][0] and 0<=iy<grid["shape"][1]):
+                    raise ValueError("Place the camera inside the map")
+                pose["target_height_m"]=height/100
+                walk=body.get("walking_start_xy")
+                if walk is None:
+                    walk=[pose["placement"]["x"],pose["placement"]["y"]]
+                else:
+                    if not isinstance(walk,list) or len(walk)!=2 or any(type(x) not in (int,float) or not math.isfinite(x) for x in walk):
+                        raise ValueError("Invalid walking start")
+                    wx,wy=(math.floor((walk[i]-grid["origin"][i])/grid["resolution"]) for i in range(2))
+                    if not (0<=wx<grid["shape"][0] and 0<=wy<grid["shape"][1] and grid["rows"][wx][wy]=="3"):
+                        raise ValueError("Walking start must be a clear planning cell")
+                pose["walking_start_xy"]=walk
                 interpreter=self._interpreter("atlas")
                 self.pose_run,self.pose_generation=run,generation
                 self._json("pose.json",pose)
@@ -556,9 +570,9 @@ class AtlasWorkflow:
                 (self.folder/"belief.json").unlink(missing_ok=True)
                 (self.folder/"world-checkpoint.json").unlink(missing_ok=True)
                 self._json("plan.json",dict(live_run=run,revision=str(uuid4()),
-                    robot_xy=[pose["placement"]["x"],pose["placement"]["y"]],
+                    robot_xy=walk,
                     robot_yaw=math.radians(pose["placement"]["yaw_deg"])))
-                self.live.atlas_set_proxy(run,generation,True)
+                self.live.atlas_set_proxy(run,generation,body["feet_proxy"],height_assisted=True)
                 self._launch("track",[[interpreter,self.worker,"track",str(self.folder),
                     "--episode",str(self.live.log.path.resolve()),"--episode-id",self.live.log.episode_id]])
                 return self.status()

@@ -245,8 +245,8 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
         import hashlib
         import sys
         import platform
-        from atlas.perception import demo_search, evidence_runtime, planner, grid, belief, geometry
-        modules=(demo_search,evidence_runtime,planner,grid,belief,geometry)
+        from atlas.perception import demo_search, evidence_runtime, planner, grid, belief, geometry, demo_landmarks
+        modules=(demo_search,evidence_runtime,planner,grid,belief,geometry,demo_landmarks)
         fingerprints={m.__name__:hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in modules}
         fingerprints["peekabot.atlas_worker"]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         write_json(folder/("trial-"+trial_id+".json"),dict(schema="peekabot-trial/1",
