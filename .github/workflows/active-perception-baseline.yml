@@ -1,7 +1,7 @@
 name: Active perception baseline (CPU)
 on:
   push:
-    branches: ["feature/atlas-active-3d-perception", "feature/active-perception-e2e"]
+    branches: ["feature/atlas-active-3d-perception", "feature/active-perception-e2e", "fix/peekabot-recovery-stabilization"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,3 +46,17 @@ jobs:
           node --check peekabot/web/static/active_perception.js
           node scripts/test_pipeline_ui.cjs
           node scripts/test_depth_ui.cjs
+          node validation/studio-unit.mjs
+      - name: Studio browser regression (mocked APIs)
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          python -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port 8000 --workers 1 > /tmp/peekabot-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; cat /tmp/peekabot-server.log' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/peekabot >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/peekabot >/dev/null
+          node validation/studio-browser.cjs
