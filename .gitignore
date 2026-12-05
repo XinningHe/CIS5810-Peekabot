@@ -46,3 +46,6 @@ dist/
 .depth-models/
 depth_runs/
 camera_calibrations/
+
+# Private room scans, surveyed maps and live beliefs
+active_perception_runs/
