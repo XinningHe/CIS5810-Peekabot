@@ -18,3 +18,14 @@ main{max-width:1900px;margin:auto;padding:17px 24px 20px}.toolbar{display:flex;j
 #map-legend{padding:0 12px 9px;font-size:11px;color:var(--muted)}#map-legend i:first-child{margin-left:0}
 
 .trial-status{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 12px;margin-bottom:9px;background:var(--panel);border:1px solid var(--line);border-radius:7px}.trial-status strong{font-size:12px;font-weight:600}.trial-status label{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:4px}.trial-status button{font-size:11px;padding:5px 8px}
+
+/* Map focus changes layout only; retain the same camera and map canvas. */
+.workspace.map-focus{grid-template-columns:minmax(0,1fr) minmax(0,3fr)!important;grid-template-rows:auto;gap:10px;align-items:start}
+.workspace.map-focus #splitter,.workspace.map-focus .source-cloud-pane{display:none}
+.workspace.map-focus .camera-pane{grid-column:1;grid-row:1}
+.workspace.map-focus .planning-pane{grid-column:2;grid-row:1}
+.workspace.map-focus .camera-pane .viewport{height:clamp(160px,27vh,330px)}
+.workspace.map-focus .planning-pane .viewport{height:clamp(340px,75vh,1100px)}
+#expand-map{font-size:11px;padding:5px 8px}
+#recovery-detail,#world-note{padding:3px 12px;font-size:12px;overflow-wrap:anywhere}
+@media(max-width:700px){.workspace.map-focus{grid-template-columns:1fr!important}.workspace.map-focus .camera-pane{grid-column:1;grid-row:2}.workspace.map-focus .planning-pane{grid-column:1;grid-row:1}.workspace.map-focus .planning-pane .viewport{height:65vh}}
