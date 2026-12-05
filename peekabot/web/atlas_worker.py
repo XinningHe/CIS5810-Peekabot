@@ -199,7 +199,8 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
     folder=Path(folder)
     runtime=EvidenceSession(SceneBundle.load(folder/"metric.npz"),
         VoxelMap.load(folder/"voxels.npz"),json.loads((folder/"pose.json").read_text()),
-        mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw)
+        mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw,
+        max_gap_s=5., prediction_horizon_s=1.5)
     trail=deque(maxlen=120)
     last_uid=None
     checkpoint_path = folder/"world-checkpoint.json"
@@ -264,8 +265,13 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
                     candidates, plan_time_ns = [], None
                 elif out.get("plan_time_ns") is not None:
                     candidates, plan_time_ns = out["candidates"], out["plan_time_ns"]
-                if plan_time_ns is not None and (now_ns - plan_time_ns) / 1e9 > 0.65:
-                    candidates, plan_time_ns = [], None
+                if plan_time_ns is not None:
+                    deadline = out.get("search_deadline_ns", 0)
+                    publish_ns = time.perf_counter_ns()
+                    candidates = [c for c in candidates
+                                  if c["score"] > 0 and publish_ns + c["arrival_s"] * 1e9 <= deadline]
+                    if not candidates or not 0 <= (publish_ns - plan_time_ns) / 1e9 <= 0.65:
+                        candidates, plan_time_ns = [], None
                 out["candidates"], out["plan_time_ns"] = candidates, plan_time_ns
                 out["simulated_robot"] = simulated_robot
                 out["robot_settings_revision"] = settings.get("revision")
