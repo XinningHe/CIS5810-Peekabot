@@ -199,6 +199,11 @@ def track(folder, episode, robot_xy, robot_yaw):
                 f.seek(pos)
                 time.sleep(.025)
                 continue
+            plan_file=folder/"plan.json"
+            if plan_file.exists():
+                settings=json.loads(plan_file.read_text())
+                runtime.robot_xy=settings.get("robot_xy")
+                runtime.robot_yaw=settings.get("robot_yaw",0.)
             out=runtime.consume(json.loads(line))
             if out is not None:
                 write_json(folder/"belief.json",out)
