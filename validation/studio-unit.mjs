@@ -50,3 +50,13 @@ assert.equal(soleCandidate(single).track_id,2);
 assert.equal(soleCandidate({...single,pipeline:{...single.pipeline,tracks:[...single.pipeline.tracks,...single.pipeline.tracks]}}),null);
 const se=new SelfEnroll();se.arm(100);assert.equal(se.step(single,500).candidate,undefined);assert.equal(se.step(single,5100).candidate,undefined);assert.equal(se.step(single,5200).candidate,undefined);assert.equal(se.step({...single,pipeline:{...single.pipeline,frame_token:"b"}},5500).candidate,undefined);assert.equal(se.step({...single,pipeline:{...single.pipeline,frame_token:"c"}},6000).candidate.track_id,2);
 console.log("PASS: exact map cells and map identity, voxel blocker, placement ray, letterbox selection, timed enrollment");
+
+const {worldReadiness}=await load("session.js");
+const ready={online:true,pending:false,status:{},cloud:demoCloud,placement:{confirmed:true},pipeline:{status:"running",stationary:true,reference_token:"r",frame_token:"f"},feetProxy:true};
+assert.equal(worldReadiness(ready).ready,true);
+assert.equal(worldReadiness({...ready,placement:{confirmed:false}}).ready,false);
+assert.equal(worldReadiness({...ready,pipeline:{...ready.pipeline,stationary:false}}).message,"Confirm camera is stationary");
+assert.equal(worldReadiness({...ready,feetProxy:false}).ready,false);
+assert.equal(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{reason:"footpoint_proxy_not_enabled_or_clipped"}}}).message,"Stand back · full body and feet must be visible");
+assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_current:true,belief:{status:"OBSERVED"}}}).message,/Spatial tracking ready/);
+console.log("PASS: world prerequisites and visible readiness");

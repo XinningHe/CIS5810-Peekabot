@@ -39,3 +39,27 @@ export class ExperimentRecorder{
  finish(){this.active=false;this.pending=false;this.stream?.getTracks().forEach(t=>t.stop());this.stream=null;this.recorder=null;this.link("UI data · JSONL",new Blob(this.events.map(e=>JSON.stringify(e)+"\n"),{type:"application/x-ndjson"}),"jsonl");this.events=[];this.chunks=[];this.render();}
  render(){const e=this.el;e("record-data").disabled=this.active||this.pending;e("record-screen").disabled=this.active||this.pending;e("record-stop").disabled=!this.active;e("record-status").textContent=this.active?"Recording · "+Math.round((performance.now()-this.started)/1000)+"s":this.pending?"Preparing recording…":this.reason||"Not recording";}
 }
+
+/** Every prerequisite is explicit; enrollment and pose confirmation may occur in either order. */
+export function worldReadiness({online,pending,status,cloud,placement,pipeline,feetProxy}){
+ if(!online)return {ready:false,message:"Connect to local server"};
+ if(!cloud?.demo||!cloud?.planning_grid)return {ready:false,message:"Import scene and build planning map"};
+ if(pending)return {ready:false,message:"Preparing spatial tracking…"};
+ if(status?.busy&&status.stage==="track"){
+  if(!status.pose_current)return {ready:false,message:"Waiting for fresh camera evidence"};
+  if(status.belief?.status==="OBSERVED")return {ready:false,message:"Spatial tracking ready · walk behind obstacle"};
+  if(status.belief?.status==="PREDICTED")return {ready:false,message:"Target lost · estimating search region"};
+  const reason=status.belief?.reason;
+  if(reason==="footpoint_proxy_not_enabled_or_clipped")return {ready:false,message:"Stand back · full body and feet must be visible"};
+  if(reason&&reason!=="no_identity_observation")return {ready:false,message:"Waiting for ground observation: "+reason};
+  return {ready:false,message:"Waiting for verified full-body ground observation"};
+ }
+ if(status?.busy)return {ready:false,message:"Preparing spatial tracking…"};
+ if(!placement?.confirmed)return {ready:false,message:"Place and confirm fixed camera pose"};
+ if(pipeline?.status!=="running")return {ready:false,message:"Start camera"};
+ if(!pipeline.stationary)return {ready:false,message:"Confirm camera is stationary"};
+ if(!feetProxy)return {ready:false,message:"Enable full-body ground proxy"};
+ if(!pipeline.reference_token)return {ready:false,message:"Enroll yourself or select a target"};
+ if(!pipeline.frame_token||pipeline.frame_stale)return {ready:false,message:"Waiting for fresh analyzed frame"};
+ return {ready:true,message:"Ready to start spatial tracking"};
+}
