@@ -85,13 +85,22 @@ def test_simulation_uses_only_current_atlas_candidate(tmp_path, monkeypatch):
     monkeypatch.setattr(workflow, "_current_pose", lambda: True)
     workflow.action(dict(task="plan", robot_xy=[0, 0], robot_yaw=0))
     settings = workflow._read("plan.json")
-    candidate = dict(path_xy=[[0, 0], [0.15, 0]], yaw_rad=0.)
+    candidate = dict(path_xy=[[0, 0], [0.15, 0]], yaw_rad=0., arrival_s=.25, score=.5)
     now = time.perf_counter_ns()
     belief = dict(time_ns=now, plan_time_ns=now, candidates=[candidate],
+                  search_deadline_ns=now+1_000_000_000,
                   simulated_robot=dict(xy=[0, 0], yaw_rad=0., state="ready"),
                   robot_settings_revision=settings["revision"])
     workflow._json("belief.json", belief)
 
+    # A fresh plan can still be infeasible by the time execution begins.
+    workflow._json("belief.json", dict(belief, search_deadline_ns=now+100_000_000))
+    with pytest.raises(ValueError, match="search deadline"):
+        workflow.action(dict(task="simulate"))
+    workflow._json("belief.json", dict(belief, candidates=[dict(candidate, score=0.)]))
+    with pytest.raises(ValueError, match="search deadline"):
+        workflow.action(dict(task="simulate"))
+    workflow._json("belief.json", belief)
     workflow.action(dict(task="simulate", candidate=dict(path_xy=[[10, 10]], yaw_rad=1.)))
 
     execution = workflow._read("plan.json")["execution"]
