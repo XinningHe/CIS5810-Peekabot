@@ -226,42 +226,17 @@ class AtlasWorkflow:
                 raise ValueError("Belief log exceeds 32 MiB; use the local file")
             return path.name, content[:content.rfind(b"\n")+1]
 
-    def diagnostic_bundle(self, run):
-        """Bounded, local-only export of immutable trial manifests and evidence."""
+    def diagnostic_bundle(self, run, output=None):
+        """Disk-backed HTTP export; in-memory output retained for small callers."""
         import io
-        import zipfile
+        from .trial_archive import diagnostics
         with self.lock:
             if not self.folder or run != self.folder.name:
                 raise ValueError("Scene changed")
             folder=self.folder
-            fixed=["session.json","cloud.json","voxels_demo.npz","pose.json","plan.json","job.log"]
-            logs=sorted(folder.glob("beliefs-*.jsonl"),key=lambda p:p.stat().st_mtime_ns)
-            chosen=logs[-8:]
-            files=[folder/name for name in fixed]
-            for log in chosen:
-                files.extend([log,folder/("trial-"+log.stem.removeprefix("beliefs-")+".json")])
-            total=0
-            data=io.BytesIO()
-            included=[]
-            with zipfile.ZipFile(data,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as archive:
-                for path in files:
-                    if not path.is_file() or path.is_symlink():
-                        continue
-                    budget=128*1024*1024-total
-                    with path.open("rb") as stream:
-                        raw=stream.read(budget+1)
-                    if len(raw)>budget:
-                        raise ValueError("Diagnostic bundle exceeds 128 MiB; use the local scene files")
-                    if path.suffix==".jsonl":
-                        raw=raw[:raw.rfind(b"\n")+1]
-                    total+=len(raw)
-                    archive.writestr(path.name,raw)
-                    included.append(path.name)
-                archive.writestr("bundle.json",json.dumps(dict(schema="peekabot-debug-bundle/1",
-                    run=run,exported_utc_ns=time.time_ns(),included=included,
-                    total_trials=len(logs),included_trials=len(chosen),
-                    notes="Local metadata and estimated geometry; no raw webcam frames. Latest eight trials.")))
-            return "peekabot-diagnostics-"+run+".zip",data.getvalue()
+        data=io.BytesIO() if output is None else output
+        diagnostics(data,folder,run)
+        return "peekabot-diagnostics-"+run+".zip",data.getvalue() if output is None else output
 
     def asset(self,name):
         """Resolve an active-scene artifact to an allowlisted local file."""

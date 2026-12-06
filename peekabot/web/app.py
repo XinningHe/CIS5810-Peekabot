@@ -4,7 +4,9 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
+from shutil import rmtree
+from starlette.background import BackgroundTask
 from threading import RLock
 from typing import Literal
 from uuid import uuid4
@@ -199,6 +201,7 @@ def create_app(
     lock = RLock()
     live = pipeline or PipelineSession()
     atlas = AtlasWorkflow(live)
+    export_receipts = {}  # only server-generated exact file snapshots; bounded
 
     def snapshot() -> dict:
         """Caller holds lock; output current JSON state plus session epoch."""
@@ -363,12 +366,66 @@ def create_app(
 
     @app.get("/api/v1/atlas/diagnostics")
     def atlas_diagnostics(run: str):
+        temp=Path(mkdtemp(prefix="peekabot-debug-"))
         try:
-            name, content = atlas.diagnostic_bundle(run)
-            return Response(content, media_type="application/zip",
-                headers={"Cache-Control":"no-store","Content-Disposition":f'attachment; filename="{name}"'})
+            name,path=atlas.diagnostic_bundle(run,temp/"diagnostics.zip")
+            return FileResponse(path,media_type="application/zip",filename=name,
+                headers={"Cache-Control":"no-store"},background=BackgroundTask(rmtree,temp,ignore_errors=True))
         except (ValueError,OSError) as exc:
+            rmtree(temp,ignore_errors=True)
             raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/v1/trials/export")
+    async def export_trials(request: Request):
+        from .trial_archive import MAX_UPLOAD,trial_archive
+        if request.headers.get("content-type")!="application/octet-stream":
+            raise HTTPException(415,"Expected binary recording archive input")
+        with lock:
+            if live.alive or atlas.busy:
+                raise HTTPException(409,"Stop camera and wait for spatial tracking to stop")
+        temp=Path(mkdtemp(prefix="peekabot-trial-"))
+        try:
+            upload=temp/"upload"
+            total=0
+            with upload.open("xb") as f:
+                async for chunk in request.stream():
+                    total+=len(chunk)
+                    if total>MAX_UPLOAD:
+                        raise HTTPException(413,"Recording export exceeds 512 MiB")
+                    f.write(chunk)
+            path=temp/"trial.zip"
+            job=asyncio.create_task(asyncio.to_thread(trial_archive,upload,path,atlas.root,live.episode_dir.resolve()))
+            try:
+                entries=await asyncio.shield(job)
+            except asyncio.CancelledError:
+                await job
+                raise
+            upload.unlink()
+            receipt=str(uuid4())
+            with lock:
+                if len(export_receipts)>=32:
+                    export_receipts.pop(next(iter(export_receipts)))
+                export_receipts[receipt]=entries
+            return FileResponse(path,media_type="application/zip",filename="peekabot-trials.zip",
+                headers={"Cache-Control":"no-store","X-Export-Receipt":receipt},
+                background=BackgroundTask(rmtree,temp,ignore_errors=True))
+        except BaseException as exc:
+            rmtree(temp,ignore_errors=True)
+            if isinstance(exc,(ValueError,OSError)):
+                raise HTTPException(409,str(exc)) from exc
+            raise
+
+    @app.post("/api/v1/trials/clear")
+    def clear_trials(receipt: str):
+        from .trial_archive import clear_exported
+        with lock,atlas.lock:
+            if live.alive or atlas.busy:
+                raise HTTPException(409,"Stop camera and spatial tracking before clearing")
+            if receipt not in export_receipts:
+                raise HTTPException(404,"Export receipt expired; export again before clearing")
+            result=clear_exported(export_receipts[receipt])
+            export_receipts.pop(receipt)
+            return result
 
     @app.get("/api/v1/atlas/asset/{name}")
     def atlas_asset(name: str):
