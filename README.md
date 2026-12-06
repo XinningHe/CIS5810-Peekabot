@@ -6,9 +6,9 @@ workspace and an imported, estimated 3D scene. Atlas is the spatial backend.
 
 **Demo branch:** `demo`. The [Atlas demo branch](https://github.com/ViruVilvanathan/Robotics/tree/demo) is pinned as a Git submodule at `vendor/robotics`. Peekabot records the exact Atlas commit; setup and launch synchronize it automatically. Do not independently switch the submodule to a floating branch.
 
-## Quick start — Apple Silicon
+## Quick start — macOS and Linux
 
-Install native arm64 Python 3.11 and Git. Clone only Peekabot:
+Install native Python 3.11 and Git (no Rosetta on Apple Silicon). On Linux, install your distribution's Python 3.11 venv support, Git, curl, and OpenCV runtime libraries (e.g. libgl1 and libglib2.0-0 on Ubuntu). Clone only Peekabot:
 
 ```sh
 git clone --branch demo --recurse-submodules https://github.com/XinningHe/CIS5810-Peekabot.git
@@ -21,7 +21,17 @@ Open **http://localhost:8000/peekabot**. Both older UI URLs redirect here.
 Setup installs the native perception runtime and Atlas geometry environment,
 with verified YOLO and OSNet model weights. It does not download MapAnything
 or Depth Anything for the live demo. Grant macOS camera access to the launching terminal.
-Use device Auto/MPS on Apple Silicon; CPU is available for debugging.
+Keep Device set to Auto. The existing inference code selects an available MPS, CUDA or CPU backend.
+
+| Platform | Setup profile | Runtime device |
+| --- | --- | --- |
+| Apple Silicon | Existing torch 2.15.0 / torchvision 0.29.2 | MPS or CPU |
+| Intel Mac | torch 2.2.2 / torchvision 0.17.2 (legacy official x86 wheels) | CPU |
+| Linux x86-64 | torch 2.8.0 / torchvision 0.23.0, CUDA 12.8 wheels when NVIDIA driver advertises 12.8+; otherwise CPU wheels | CUDA or CPU |
+
+Intel and Linux profiles require first-run hardware validation; CPU inference may be slower. Windows users can try Linux under WSL2, but the live camera must be exposed to Linux as a working /dev/video device; native Windows and WSL webcam passthrough are not supported by this installer. Linux ARM64 is not yet configured.
+
+To force CPU wheels on Linux, run `PEEKABOT_TORCH=cpu bash scripts/workstation.sh setup`. To require a compatible NVIDIA driver, use `PEEKABOT_TORCH=cuda`. Setup checks imports, NumPy interoperability and CPU NMS. Runtime Auto still checks actual accelerator availability. Existing working environments do not need setup again.
 
 ## Update an existing installation
 
@@ -112,7 +122,7 @@ before using the standalone native metrics recorder.
 - [Historical research guides](docs/recovery/HISTORY.md)
 
 Optional surveyed reconstruction, depth evaluation and native replay remain
-available for experiments; install their models only with
+available for experiments; the optional offline model setup is currently Apple Silicon only. Install their models only with
 `bash scripts/workstation.sh setup --with-offline-models`. They are not required
 for the current imported-scene demo. Generated API reference files can be
 recreated with `python scripts/build_recovery_reference.py`.

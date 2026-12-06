@@ -49,7 +49,7 @@ PY
 }
 
 check_python() {
-    "$1" -c 'import platform, sys; assert sys.version_info[:2] == (3, 11) and platform.machine() == "arm64", "Use native arm64 Python 3.11"'
+    "$1" "$repo/scripts/workstation_platform.py" --check
 }
 
 ensure_venv() {
@@ -93,7 +93,13 @@ pinned_checkout() {
 
 verify_weight() {
     local actual
-    actual=$(shasum -a 256 "$1")
+    actual=$("$live_python" - "$1" <<'PY'
+import hashlib
+import sys
+with open(sys.argv[1], "rb") as source:
+    print(hashlib.file_digest(source, "sha256").hexdigest())
+PY
+    )
     if [[ ${actual%% *} != "$2" ]]; then
         printf 'Checksum mismatch for %s\n' "$1" >&2
         exit 1
@@ -132,7 +138,7 @@ if source.count(optional_extension) != 1:
 # uses the upstream Python implementation and requires no native extension.
 setup.write_text(source.replace(optional_extension, "ext_modules=[]"))
 PY
-        "$live_python" -m pip install --no-build-isolation "$build"
+        "$live_python" -m pip install -c "$constraints" --no-build-isolation "$build"
     )
 }
 
@@ -145,6 +151,13 @@ setup)
     offline_models=${2:-}
     bootstrap_python=${PYTHON311:-python3.11}
     check_python "$bootstrap_python"
+    selected=$("$bootstrap_python" "$repo/scripts/workstation_platform.py" --profile)
+    read -r platform_profile torch_version vision_version torch_index <<< "$selected"
+    printf 'Dependency profile: %s\n' "$platform_profile"
+    if [[ "$offline_models" == "--with-offline-models" && "$platform_profile" != "mac-arm64" ]]; then
+        printf 'Optional offline reconstruction setup is currently Apple Silicon only. Use the imported-scene demo without this flag.\n' >&2
+        exit 1
+    fi
     sync_atlas
     if [[ ! -f "$atlas_root/pyproject.toml" ]]; then
         printf 'Atlas submodule is required at %s.\n' "$atlas_root" >&2
@@ -153,13 +166,29 @@ setup)
     ensure_venv "$repo/.venv-runtime"
     ensure_venv "$(dirname -- "$(dirname -- "$ATLAS_PYTHON")")"
 
-    native_torch=('torch==2.15.0' 'torchvision==0.29.2')
-    "$live_python" -m pip install wheel 'setuptools>=68' 'numpy==1.26.4' \
+    mkdir -p "$workstation"
+    constraints="$workstation/live-constraints.txt"
+    printf '%s\n' "torch==$torch_version" "torchvision==$vision_version" 'numpy==1.26.4' 'opencv-python==4.11.0.86' > "$constraints"
+    native_torch=("torch==$torch_version" "torchvision==$vision_version")
+    if [[ "$torch_index" != "pypi" ]]; then
+        "$live_python" -m pip install --index-url "$torch_index" "${native_torch[@]}"
+    fi
+    "$live_python" -m pip install -c "$constraints" wheel 'setuptools>=68' 'numpy==1.26.4' \
         "${native_torch[@]}" 'opencv-python==4.11.0.86' 'Cython>=3,<4' \
         'scipy>=1.11,<2' 'h5py>=3,<4' 'yacs>=0.1.8,<1' 'gdown>=5,<7' 'tb-nightly==2.21.0a20251023' \
         -e '.[test,video,web,yolo]'
     install_torchreid
     "$live_python" -m pip check
+    "$live_python" - <<'PY'
+import cv2
+import numpy as np
+import torch
+import torchvision
+from torchreid.utils import FeatureExtractor
+assert torch.from_numpy(np.ones(1, dtype=np.float32)).item() == 1
+assert torchvision.ops.nms(torch.tensor([[0., 0., 1., 1.]]), torch.tensor([1.]), .5).numel() == 1
+print("Runtime imports and CPU NMS passed:", torch.__version__, torchvision.__version__, cv2.__version__)
+PY
 
     install_atlas "$ATLAS_PYTHON" geometry
     "$ATLAS_PYTHON" -m pip check
@@ -199,6 +228,7 @@ launch)
         printf 'Run bash scripts/workstation.sh setup first (Atlas environment missing).\n' >&2
         exit 1
     fi
+    check_python "$ATLAS_PYTHON"
     bind_atlas_source "$ATLAS_PYTHON"
     if [[ -x "$MAPANYTHING_PYTHON" ]]; then bind_atlas_source "$MAPANYTHING_PYTHON"; fi
     "$ATLAS_PYTHON" - "$atlas_root" <<'PY'
@@ -209,6 +239,9 @@ root = Path(sys.argv[1]).resolve() / "src"
 if not Path(search.__file__).resolve().is_relative_to(root):
     raise SystemExit("Atlas import is not the pinned demo source: " + search.__file__)
 PY
+    if [[ "$(uname -s)" == "Linux" ]] && ! compgen -G '/dev/video*' >/dev/null; then
+        printf 'Warning: no /dev/video* camera detected. WSL2 needs a working webcam passthrough for the live demo.\n' >&2
+    fi
     export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1
     exec "$live_python" -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port "${PORT:-8000}" --workers 1
     ;;
