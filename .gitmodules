@@ -1,0 +1,4 @@
+[submodule "atlas"]
+	path = vendor/robotics
+	url = https://github.com/ViruVilvanathan/Robotics.git
+	branch = demo

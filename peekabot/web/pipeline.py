@@ -21,6 +21,7 @@ from peekabot.recovery import Scene
 from peekabot.recovery.controller import RecoveryController
 from peekabot.recovery.episode import EpisodeLog, json_value
 from peekabot.recovery.floor import SpatialSession
+from peekabot.web.manual_recovery import ManualRecovery
 from peekabot.recovery.identity_bridge import IdentityRecoveryBridge
 from peekabot.recovery.motion_bridge import MotionObservationBridge
 
@@ -179,6 +180,7 @@ class PipelineSession:
         self._thread = None
         self._stop = Event()
         self.engaged = False
+        self.manual_recovery = ManualRecovery()
         self.atlas_pose_generation = 0
         self.atlas_feet_proxy = None
         self.atlas_height_enabled = False
@@ -216,6 +218,7 @@ class PipelineSession:
                 self._stop = Event()
                 self._frames.clear()
                 self._reference = None
+                self.manual_recovery = ManualRecovery()
                 self.spatial = SpatialSession()
                 self.atlas_pose_generation += 1
                 self.atlas_feet_proxy = None
@@ -292,6 +295,7 @@ class PipelineSession:
                 **updates,
                 "run_id": self.run_id,
                 "atlas_pose_generation": self.atlas_pose_generation,
+                "manual_recovery": self.manual_recovery.snapshot(),
                 "atlas_feet_proxy": self.atlas_feet_proxy,
                 "stationary": self.motion.stationary
                 if self.motion
@@ -427,21 +431,23 @@ class PipelineSession:
                         tracks,
                         upstream_available=result.status is DetectorStatus.OK,
                     )
+                    self.manual_recovery.observe(self.log, stamp, index, accepted, self.identity.memory.target_uid)
+                    spatial_accepted = accepted if self.manual_recovery.spatial_frame_allowed(stamp) else None
                     # Export every analyzed frame, not the independent raw preview.
                     # Bounding-box bottom is a proxy, never a verified foot location.
                     from peekabot.recovery.atlas_evidence import frame_evidence
 
                     self.log.write("atlas_frame", **frame_evidence(
-                        frame, accepted, self.identity.memory.target_uid,
-                        stationary=self.motion.stationary,
+                        frame, spatial_accepted, self.identity.memory.target_uid,
+                        stationary=self.motion.stationary and self.manual_recovery.spatial_frame_allowed(stamp),
                         feet_proxy_enabled=(self.spatial.feet_visible if self.atlas_feet_proxy is None else self.atlas_feet_proxy),
                         motion_ns=motion_stamp, source_kind=self.config.source,
                     ))
                     prediction = self.motion.update(
-                        frame, accepted, motion_t_ns=motion_stamp
+                        frame, spatial_accepted, motion_t_ns=motion_stamp
                     )
                     spatial = self.spatial.update(
-                        frame, accepted, self.motion.stationary, motion_stamp
+                        frame, spatial_accepted, self.motion.stationary, motion_stamp
                     )
                     self.log.write("spatial", **spatial)
                     # Publish at the browser's 5 Hz cadence. Retaining only
@@ -514,6 +520,7 @@ class PipelineSession:
                         )
                 if self._stop.is_set():
                     self.log.write("operator_action", action="stop_pipeline")
+                self.manual_recovery.fail(self.log, "pipeline_ended")
                 self.log.write(
                     "pipeline_end",
                     status=terminal,
@@ -583,6 +590,8 @@ class PipelineSession:
 
         with self._control:
             self._guard_running(run_id, epoch)
+            if self.manual_recovery.active:
+                raise ValueError("Finish or clear the current recovery before enrolling another target")
             cached = self._frames.get(frame_token)
             if (
                 cached is None
@@ -632,6 +641,7 @@ class PipelineSession:
         with self._control:
             self._guard_running(run_id, epoch)
             scene = replace(self.controller.scene, camera=self.controller.camera)
+            self.manual_recovery.fail(self.log, "target_cleared")
             self.log.write("operator_action", action="clear_target")
             self.runtime.verifier.clear_target()
             self.controller = RecoveryController(
@@ -665,10 +675,52 @@ class PipelineSession:
             )
             return self.snapshot()
 
+    def begin_manual_recovery(self, run_id, epoch, scene_run, map_id, grid_id, candidate):
+        with self._control:
+            self._guard_running(run_id, epoch)
+            if not self.motion.stationary or not self.identity.memory.target_uid:
+                raise ValueError("Require a stationary camera and enrolled target")
+            pipeline = self.snapshot().get("pipeline", {})
+            identity = pipeline.get("identity") or {}
+            if (identity.get("status") == "MATCH" and not pipeline.get("frame_stale")
+                    and identity.get("frame_id") == pipeline.get("frame_id")):
+                raise ValueError("Target already matched; wait for a fresh recovery proposal")
+            self.manual_recovery.begin(self.log, run_id, epoch, scene_run, map_id, grid_id,
+                                       self.identity.memory.target_uid, candidate)
+            self.stationary(run_id, epoch, False)
+            return self.snapshot()
+
+    def confirm_manual_arrival(self, run_id, epoch, recovery_id, pose):
+        with self._control:
+            self._guard_running(run_id, epoch)
+            self.manual_recovery.arrive(self.log, recovery_id, pose)
+            self.motion.set_stationary(True)
+            self.spatial.history.clear()
+            changed_ns = self.manual_recovery.cutoff_ns
+            self.log.write("operator_action", action="stationarity", stationary=True,
+                           stationarity_changed_ns=changed_ns, atlas_pose_generation=self.atlas_pose_generation)
+            self._publish(prediction=None, spatial=self.spatial.view(), stationarity_changed_ns=changed_ns)
+
+    def cancel_manual_recovery(self, run_id, epoch, recovery_id):
+        with self._control:
+            self._guard_running(run_id, epoch)
+            current = self.manual_recovery.current or {}
+            if not self.manual_recovery.active or current.get("id") != recovery_id:
+                raise ValueError("Recovery episode changed")
+            self.manual_recovery.fail(self.log, "operator_cancelled")
+            self._publish()
+            return self.snapshot()
+
     def stationary(self, run_id, epoch, value):
         """Log operator stationarity; reset prediction history on either declaration."""
         with self._control:
             self._guard_running(run_id, epoch)
+            if value and self.manual_recovery.moving:
+                raise ValueError("Confirm actual camera pose to finish recovery movement")
+            if not value and not self.motion.stationary:
+                return self.snapshot()
+            if not value and self.manual_recovery.active and not self.manual_recovery.moving:
+                self.manual_recovery.fail(self.log, "camera_moved_again")
             self.motion.set_stationary(value)
             changed_ns = time.perf_counter_ns()
             self.spatial.history.clear()
@@ -679,8 +731,7 @@ class PipelineSession:
                 self.spatial.invalidate("camera_moving")
             self.log.write("operator_action", action="stationarity", stationary=value,
                            stationarity_changed_ns=changed_ns, atlas_pose_generation=self.atlas_pose_generation)
-            self._publish(prediction=None, spatial=self.spatial.view(),
-                          stationarity_changed_ns=changed_ns)
+            self._publish(prediction=None, spatial=self.spatial.view(), stationarity_changed_ns=changed_ns)
             return self.snapshot()
 
     def pose(self, epoch, position):
@@ -718,13 +769,13 @@ class PipelineSession:
         finally:
             self._control.release()
 
-    def atlas_localization_frame(self):
+    def atlas_localization_frame(self, *, allow_moving=False):
         """Copy the exact fresh frame of the declared stationary physical camera."""
         with self._control:
             state = self.snapshot()
             p = state.get("pipeline", {})
             self._guard_running(self.run_id, state["epoch"])
-            if p.get("source") != "webcam" or not self.motion.stationary or p.get("frame_stale"):
+            if p.get("source") != "webcam" or (not self.motion.stationary and not allow_moving) or p.get("frame_stale"):
                 raise ValueError("Require fresh stationary physical webcam")
             frame = self._frames.get(p.get("frame_token"))
             if not frame or self.clock()-frame["captured_at"] > 1.0:

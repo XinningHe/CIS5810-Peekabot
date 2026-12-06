@@ -4,7 +4,8 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo"
 workstation="$repo/.active-perception"
-atlas_root=${ATLAS_ROOT:-"$repo/../Robotics/Atlas"}
+atlas_checkout="$repo/vendor/robotics"
+atlas_root="$atlas_checkout/Atlas"
 live_python="$repo/.venv-runtime/bin/python"
 map_revision=9d1db2dd728bd8a10e74b15d2eb646e1bf933791
 export ATLAS_PYTHON=${ATLAS_PYTHON:-"$workstation/atlas-venv/bin/python"}
@@ -13,6 +14,36 @@ export MAPANYTHING_SOURCE=${MAPANYTHING_SOURCE:-"$workstation/map-anything"}
 export MAPANYTHING_MODEL=${MAPANYTHING_MODEL:-"$MAPANYTHING_SOURCE/checkpoints/map-anything-apache"}
 export MAPANYTHING_REVISION=${MAPANYTHING_REVISION:-"$map_revision"}
 export TORCH_HOME=${TORCH_HOME:-"$workstation/torch"}
+
+# Use the exact gitlink recorded by Peekabot; never switch a developer's sibling clone.
+sync_atlas() {
+    local git_bin=git
+    if [[ -x "$HOME/miniforge3/bin/git" ]]; then git_bin="$HOME/miniforge3/bin/git"; fi
+    # Refuse local tracked/untracked edits instead of discarding them.
+    if [[ -e "$atlas_checkout/.git" ]] && [[ -n $("$git_bin" -C "$atlas_checkout" status --porcelain) ]]; then
+        printf 'Atlas submodule has local changes; commit or save them before updating.\n' >&2
+        exit 1
+    fi
+    "$git_bin" submodule update --init --checkout -- vendor/robotics
+    local expected actual
+    expected=$("$git_bin" ls-tree HEAD vendor/robotics | awk '{print $3}')
+    actual=$("$git_bin" -C "$atlas_checkout" rev-parse HEAD)
+    if [[ -z "$expected" || "$actual" != "$expected" ]]; then
+        printf 'Atlas revision mismatch; update the demo checkout.\n' >&2
+        exit 1
+    fi
+    printf 'Atlas demo revision: %s\n' "$actual"
+}
+
+bind_atlas_source() {
+    "$1" - "$atlas_root" <<'PY'
+from pathlib import Path
+import sys
+import sysconfig
+root = Path(sys.argv[1]).resolve() / "src"
+Path(sysconfig.get_path("purelib"), "atlas-workstation.pth").write_text(str(root) + "\n")
+PY
+}
 
 check_python() {
     "$1" -c 'import platform, sys; assert sys.version_info[:2] == (3, 11) and platform.machine() == "arm64", "Use native arm64 Python 3.11"'
@@ -111,8 +142,9 @@ setup)
     offline_models=${2:-}
     bootstrap_python=${PYTHON311:-python3.11}
     check_python "$bootstrap_python"
+    sync_atlas
     if [[ ! -f "$atlas_root/pyproject.toml" ]]; then
-        printf 'Atlas package is required at %s. Set ATLAS_ROOT to its package directory.\n' "$atlas_root" >&2
+        printf 'Atlas submodule is required at %s.\n' "$atlas_root" >&2
         exit 1
     fi
     ensure_venv "$repo/.venv-runtime"
@@ -159,6 +191,21 @@ launch)
         exit 1
     fi
     check_python "$live_python"
+    sync_atlas
+    if [[ ! -x "$ATLAS_PYTHON" ]]; then
+        printf 'Run bash scripts/workstation.sh setup first (Atlas environment missing).\n' >&2
+        exit 1
+    fi
+    bind_atlas_source "$ATLAS_PYTHON"
+    if [[ -x "$MAPANYTHING_PYTHON" ]]; then bind_atlas_source "$MAPANYTHING_PYTHON"; fi
+    "$ATLAS_PYTHON" - "$atlas_root" <<'PY'
+from pathlib import Path
+import sys
+import atlas.perception.demo_search as search
+root = Path(sys.argv[1]).resolve() / "src"
+if not Path(search.__file__).resolve().is_relative_to(root):
+    raise SystemExit("Atlas import is not the pinned demo source: " + search.__file__)
+PY
     export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1
     exec "$live_python" -m uvicorn peekabot.web.app:app --host 127.0.0.1 --port "${PORT:-8000}" --workers 1
     ;;

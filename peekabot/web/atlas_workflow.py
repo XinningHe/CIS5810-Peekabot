@@ -202,6 +202,7 @@ class AtlasWorkflow:
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
                         scan_live_revision=scan_live_revision,scan_source=self.scan_source,scan_selection=scan_selection,
                         pipeline_status=p.get("status","off"),pipeline_run_id=p.get("run_id"),pose_current=pose_current,
+                        manual_recovery=p.get("manual_recovery"),
                         camera_owner=self.stage if self.busy and (self.stage=="calibrate" or (self.stage=="scan" and self.scan_source!="video"))
                         else "peekabot" if self.live.alive else None,
                         runtime=self._runtime(p),
@@ -392,6 +393,21 @@ class AtlasWorkflow:
             if task=="stop":
                 self.cancel=True
                 return self.status()
+            if task=="manual_cancel":
+                self.live.cancel_manual_recovery(body.get("run_id"),body.get("epoch"),body.get("recovery_id"))
+                return self.status()
+            if task=="manual_depart":
+                state=self.status()
+                belief=state.get("belief") or {}
+                candidates=belief.get("candidates") or []
+                if ("import_scene" not in self.completed or not state.get("pose_current") or not self.busy
+                        or self.stage!="track" or body.get("scene_run")!=state["run"]
+                        or belief.get("status")!="PREDICTED" or not candidates
+                        or candidates[0]!=body.get("candidate") or candidates[0].get("score",0)<=0):
+                    raise ValueError("Recovery proposal changed; review the current route and retry")
+                self.live.begin_manual_recovery(body.get("run_id"),body.get("epoch"),state["run"],
+                    belief["map_id"],belief["planning_grid_id"],candidates[0])
+                return self.status()
             if task=="proxy":
                 if not self._current_pose() or self.stage!="track" or not self.busy:
                     raise ValueError("Start localized tracking first")
@@ -507,7 +523,14 @@ class AtlasWorkflow:
                 if (body.get("run_id") != p.get("run_id") or body.get("epoch") != state.get("epoch")
                         or not p.get("reference_token")):
                     raise ValueError("Select a target in the current camera run first")
-                _, run, camera, generation = self.live.atlas_localization_frame()
+                recovery=p.get("manual_recovery") or {}
+                arriving=recovery.get("phase")=="moving"
+                if body.get("recovery_id") is not None and not arriving:
+                    raise ValueError("Recovery episode is no longer moving")
+                if arriving and (body.get("recovery_id")!=recovery["id"] or recovery["scene_run"]!=self.folder.name
+                        or recovery["map_id"]!=body.get("map_id") or recovery["grid_id"]!=body.get("grid_id")):
+                    raise ValueError("Recovery episode or map changed; confirm the actual pose again")
+                _, run, camera, generation = self.live.atlas_localization_frame(allow_moving=arriving)
                 # Use the exact analyzed frame dimensions, not the raw preview.
                 from .demo_pose import build_demo_pose
                 import numpy as np
@@ -551,6 +574,8 @@ class AtlasWorkflow:
                 self._json("plan.json",dict(live_run=run,revision=str(uuid4()),
                     robot_xy=walk,
                     robot_yaw=math.radians(pose["placement"]["yaw_deg"])))
+                if arriving:
+                    self.live.confirm_manual_arrival(run,state["epoch"],recovery["id"],pose)
                 self.live.atlas_set_proxy(run,generation,body.get("feet_proxy",True),height_assisted=False)
                 self._launch("track",[[interpreter,self.worker,"track",str(self.folder),
                     "--episode",str(self.live.log.path.resolve()),"--episode-id",self.live.log.episode_id]])

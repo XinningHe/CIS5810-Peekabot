@@ -21,7 +21,7 @@ export function strokeMesh(positions,colors){
 }
 export function overlayStyle(id){
  const live=id.startsWith("live-"),key=live?id.slice(5):id;
- const widths={"execution-path":6,"execution-heading":5,"execution-start":4,"execution-resolved-start":3,"candidate-path":6,"candidate-heading":5,"resolved-start":3,"search-region":3,"forecast":4,"motion-forecast":3.5,"motion-trail":2.3,"observed-trail":2.3,"person-locator":4,"target-marker":4,"motion-measurement":2.5,"forecast-error":2.5,"occluding-voxel":2.5,"uncertainty":3};
+ const widths={"execution-route":6,"execution-destination":5,"execution-path":6,"execution-heading":5,"execution-start":4,"execution-resolved-start":3,"candidate-path":6,"candidate-heading":5,"resolved-start":3,"search-region":3,"forecast":4,"motion-forecast":3.5,"motion-trail":2.3,"observed-trail":2.3,"person-locator":4,"target-marker":4,"motion-measurement":2.5,"forecast-error":2.5,"occluding-voxel":2.5,"uncertainty":3};
  return {width:(widths[key]||1.8)*(live?.8:1),opacity:live?.80:1,depthTest:key!=="camera-placement"};
 }
 export class Scene{

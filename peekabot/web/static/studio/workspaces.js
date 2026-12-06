@@ -22,7 +22,7 @@ export const targetSelection={
  id:"target",label:"Target",
  render({store,evidence,execution}){
   if(store.state.pipeline_status!=="running")return {};
-  const enabled=store.online&&!store.pending&&!store.state.busy&&!execution?.active;
+  const enabled=store.online&&!store.pending&&!store.state.busy&&!["moving","arrived"].includes(store.state.manual_recovery?.phase);
   return {actions:[{label:"Select target",enabled,run:()=>evidence.setMode("select")},{label:"Analyze",enabled:store.online&&!store.pending,run:()=>evidence.setMode("analysis")}]};
  }
 };

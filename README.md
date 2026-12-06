@@ -4,17 +4,14 @@ CIS 5810 team project: identity-aware person tracking, motion prediction and
 active viewpoint selection during occlusion. The live demo uses one Studio
 workspace and an imported, estimated 3D scene. Atlas is the spatial backend.
 
-**Current paired branch:** `integration/active-perception-stabilized` in both
-this repository and [Robotics/Atlas](https://github.com/ViruVilvanathan/Robotics/tree/integration/active-perception-stabilized).
-Record both exact SHAs with each experiment.
+**Demo branch:** `demo`. The [Atlas demo branch](https://github.com/ViruVilvanathan/Robotics/tree/demo) is pinned as a Git submodule at `vendor/robotics`. Peekabot records the exact Atlas commit; setup and launch synchronize it automatically. Do not independently switch the submodule to a floating branch.
 
 ## Quick start — Apple Silicon
 
-Install native arm64 Python 3.11 and Git. Clone both repositories side by side:
+Install native arm64 Python 3.11 and Git. Clone only Peekabot:
 
 ```sh
-git clone --branch integration/active-perception-stabilized https://github.com/ViruVilvanathan/Robotics.git
-git clone --branch integration/active-perception-stabilized https://github.com/XinningHe/CIS5810-Peekabot.git
+git clone --branch demo --recurse-submodules https://github.com/XinningHe/CIS5810-Peekabot.git
 cd CIS5810-Peekabot
 bash scripts/workstation.sh setup
 bash scripts/workstation.sh launch
@@ -23,9 +20,19 @@ bash scripts/workstation.sh launch
 Open **http://localhost:8000/peekabot**. Both older UI URLs redirect here.
 Setup installs the native perception runtime and Atlas geometry environment,
 with verified YOLO and OSNet model weights. It does not download MapAnything
-or Depth Anything for the live demo. Set `ATLAS_ROOT` if the Atlas package is
-not at `../Robotics/Atlas`. Grant macOS camera access to the launching terminal.
+or Depth Anything for the live demo. Grant macOS camera access to the launching terminal.
 Use device Auto/MPS on Apple Silicon; CPU is available for debugging.
+
+## Update an existing installation
+
+```sh
+git fetch origin
+git switch demo
+git pull --ff-only
+bash scripts/workstation.sh launch
+```
+
+Launch initializes/updates the pinned Atlas submodule and rebinds the existing Atlas Python environment to it. No routine model or dependency reinstall is required. Your separate Robotics checkout is untouched. If dependencies are missing, run setup once. Git users can also run `git pull --recurse-submodules` to update the submodule immediately.
 
 ## Run the demo
 
@@ -41,7 +48,7 @@ Use device Auto/MPS on Apple Silicon; CPU is available for debugging.
 5. Occlude the target. Observe the estimated ground-plane belief, uncertainty
    region, mapped blocker hypothesis and any useful recovery viewpoint.
 6. Declare camera moving before repositioning. Review the historical candidate,
-   move manually and confirm the new pose. The estimated workflow starts a fresh
+   follow the green accepted route if appropriate, and confirm the actual new pose. Identity and recording remain active while spatial tracking is suspended. The estimated workflow starts a fresh
    spatial belief; it does not claim independently measured localization or
    continuous cross-pose recovery.
 7. Record data or screen + data and download backend episode/belief logs for
@@ -72,7 +79,7 @@ flowchart LR
 | [Atlas worker](peekabot/web/atlas_worker.py) | World belief, planning grid and viewpoint candidates |
 | [Studio](peekabot/web/static/studio/) | Sole browser UI, source cloud, planning map, recording and advisory paths |
 
-Atlas uses a 1.5 s short trajectory and a provisional 5 s bounded search.
+Atlas uses a 1.5 s short trajectory and a 30 s bounded estimated-demo search. Global and rotational candidates remain available; up to 12 additional routes sample mapped occluder flanks. The same visibility-gain and travel-cost score ranks all candidates.
 Unknown voxels are not free; the visibility utility is not calibrated
 information gain. Scene scale, pose, ground-contact proxy and uncertainty are
 estimates. Routes are advisory, not autonomous robot control.
@@ -81,7 +88,7 @@ estimates. Routes are advisory, not autonomous robot control.
 
 ```sh
 .venv-runtime/bin/python -m pytest -ra
-.active-perception/atlas-venv/bin/python -m pytest "${ATLAS_ROOT:-../Robotics/Atlas}/tests" -ra
+.active-perception/atlas-venv/bin/python -m pytest vendor/robotics/Atlas/tests -ra
 npm ci
 npx playwright install chromium
 npm run test:unit

@@ -1,7 +1,6 @@
-import {ManualRecovery,acceptedInstruction} from "./execution.js";
 import {cameraGizmo,inMap,handlePoint,headingAt,validPlanningGrid,gridCellAt,validOccupancySurface} from "./pose.js";
 import {SelfEnroll,ExperimentRecorder,worldReadiness,shouldAutoEnroll} from "./session.js";
-import {recoveryView,renderRecovery} from "./recovery.js";
+import {recoveryView,renderRecovery,executionView} from "./recovery.js";
 import {Api,Store,Registry,gates,stageLabel,checkedScene,evidenceMode} from "./core.js";
 import {Scene} from "./scene.js";
 import {Evidence} from "./evidence.js";
@@ -10,10 +9,11 @@ const el=id=>document.getElementById(id),api=new Api(),store=new Store(api),regi
 let mode=null,lastCloud=undefined,lastRun=undefined,savedKey="",actionKey="",graphicsError="";
 const scene=new Scene(el("world"),msg=>{graphicsError=msg;queueMicrotask(render);}),evidence=new Evidence(el,api,onPipeline);
 const sourceScene=new Scene(el("source-world"),msg=>{el("source-cloud-state").textContent=msg||"Imported";});sourceScene.configure({grid:false,solid:false,points:true,cameras:false});
-const selfEnroll=new SelfEnroll(),recorder=new ExperimentRecorder(el),execution=new ManualRecovery((kind,data)=>recorder.event(kind,data));let gridAttempt=null,lastTargetRef=null,announcedCandidate=false,hadLiveRun=false;
-let placement={confirmed:false,draft:null,editing:false},latest=null,autoWorld=false,lastCue="",lastSpatial="",dragPose=null;
+const selfEnroll=new SelfEnroll(),recorder=new ExperimentRecorder(el);let gridAttempt=null,lastTargetRef=null,announcedCandidate=false,hadLiveRun=false;
+let placement={confirmed:false,draft:null,editing:false},latest=null,autoWorld=false,lastCue="",lastSpatial="",lastRef=null,moveCandidate=null,dragPose=null;
 let walkingStart=null,chooseWalking=false;
-let autoEnrollRun=null;
+let autoEnrollRun=null,lastRecoveryResult=null;
+const recoveryActive=()=>["moving","arrived"].includes(store.state.manual_recovery?.phase);
 function startCamera(){autoWorld=placement.confirmed;return store.run(async()=>{const p=await api.state();await api.pipeline("start",{epoch:p.epoch,source:"webcam",camera:number("camera",0,20),device:el("device").value,stationary:!!placement.confirmed,independent_preview:true});return api.status();});}
 scene.onDraw=canvas=>recorder.replay.captureMap(canvas,store.state.belief?.frame_id);
 function placeValid(p){return !!p&&gridCellAt(store.cloud?.planning_grid,[p.x,p.y])!==null;}
@@ -31,68 +31,47 @@ el("choose-walk-start").onclick=()=>{chooseWalking=!chooseWalking;drawPlacement(
 el("cancel-pose").onclick=()=>{editPlacement(false);placement.draft=null;placement.confirmed=false;walkingStart=null;chooseWalking=false;drawPlacement();render();};
 el("confirm-pose").onclick=async()=>{
  if(!placeValid(placement.draft)||store.state.busy||store.pending)return;
+ const recovery=store.state.manual_recovery;
+ if(recovery?.phase==="moving"){
+  const p=latest?.pipeline;if(!p||p.run_id!==recovery.run_id)return;
+  const body={task:"demo_track",scene_run:store.state.run,map_id:store.cloud.map_id,grid_id:store.cloud.planning_grid.grid_id,run_id:p.run_id,epoch:latest.epoch,recovery_id:recovery.id,placement:{...placement.draft},walking_start_xy:walkingStart,target_height_cm:el("target-height").valueAsNumber,target_width_cm:el("target-width").valueAsNumber,feet_proxy:el("feet-proxy").checked};
+  const ok=await store.run(()=>api.action(body));if(!ok)return;
+  placement.confirmed=true;autoWorld=false;moveCandidate=null;editPlacement(false);cue("Actual pose confirmed. Waiting for identity-verified reacquisition.");render();return;
+ }
  if(["starting","running","stopping"].includes(store.state.pipeline_status)){
-  const ok=await store.run(async()=>{const s=await api.state(),p=s.pipeline;if(p?.status!=="running")throw Error("Wait for the camera to be running before confirming pose");
-   if(execution.moving&&!execution.context(p))throw Error("Recovery camera or target changed");
-   const arrived=!p.stationary?await api.pipeline("stationary",{run_id:p.run_id,epoch:s.epoch,stationary:true}):s;
-   if(execution.moving&&!execution.arrive(arrived.pipeline,placement.draft,performance.now()))execution.cancel("arrival_not_confirmed");
-   return api.status();});
+  const ok=await store.run(async()=>{const s=await api.state(),p=s.pipeline;if(p?.status!=="running")throw Error("Wait for the camera to be running before confirming pose");if(!p.stationary)await api.pipeline("stationary",{run_id:p.run_id,epoch:s.epoch,stationary:true});return api.status();});
   if(!ok)return;
  }
- chooseWalking=false;placement.confirmed=true;autoWorld=true;editPlacement(false);recorder.event("pose_confirmed",{map_id:store.cloud?.map_id,placement:{...placement.draft},walking_start_xy:walkingStart,target_height_cm:el("target-height").valueAsNumber,feet_proxy:el("feet-proxy").checked});cue(execution.awaiting?"Arrival confirmed. Keep the camera still; looking for the enrolled target.":"Pose set. Stand alone in view for automatic enrollment.");render();
+ moveCandidate=null;chooseWalking=false;placement.confirmed=true;autoWorld=true;editPlacement(false);recorder.event("pose_confirmed",{map_id:store.cloud?.map_id,placement:{...placement.draft},walking_start_xy:walkingStart,target_height_cm:el("target-height").valueAsNumber,feet_proxy:el("feet-proxy").checked});cue("Pose set. Stand alone in view for automatic enrollment.");render();
  if(!["starting","running","stopping"].includes(store.state.pipeline_status)){const ok=await startCamera();if(!ok)cue("Camera could not start. Check the error and retry.");}
 };
 function readiness(s=latest){return worldReadiness({online:store.online,pending:store.pending,status:store.state,cloud:store.cloud,placement,pipeline:s?.pipeline,feetProxy:el("feet-proxy").checked,targetHeight:el("target-height").valueAsNumber});}
-function eligibleWorld(s=latest){return !execution.moving&&(!execution.awaiting||s?.pipeline?.t_capture_ns>execution.active.arrival_ns)&&readiness(s).ready&&validPlanningGrid(store.cloud?.planning_grid,store.cloud?.map_id);}
+function eligibleWorld(s=latest){return store.state.manual_recovery?.phase!=="moving"&&readiness(s).ready&&validPlanningGrid(store.cloud?.planning_grid,store.cloud?.map_id);}
 function showReadiness(s=latest){el("trial-status").textContent=store.error||store.state.error||readiness(s).message;}
 function startWorld(s=latest){if(!eligibleWorld(s))return;autoWorld=false;const p=s.pipeline,body={task:"demo_track",scene_run:store.state.run,map_id:store.cloud.map_id,grid_id:store.cloud.planning_grid.grid_id,run_id:p.run_id,epoch:s.epoch,placement:{...placement.draft},walking_start_xy:walkingStart,target_height_cm:el("target-height").valueAsNumber,target_width_cm:el("target-width").valueAsNumber,feet_proxy:el("feet-proxy").checked};recorder.event("world_start",body);store.run(()=>api.action(body)).then(ok=>{if(!ok)cue("Spatial tracking failed. Check the status above the camera.");});}
-function enroll(candidate){if(store.pending||store.state.busy||execution.active)return;evidence.invalidateSelection();recorder.event("enroll_requested",candidate);store.run(async()=>{await api.pipeline("enroll",candidate);return api.status();}).then(ok=>{if(ok){evidence.setMode("live");autoWorld=placement.confirmed;cue("Target enrolled. Waiting for spatial tracking.");}else cue("Enrollment failed. Try again.");recorder.event("enroll_result",{ok});});}
+function enroll(candidate){if(store.pending||store.state.busy||["moving","arrived"].includes(store.state.manual_recovery?.phase))return;evidence.invalidateSelection();recorder.event("enroll_requested",candidate);store.run(async()=>{await api.pipeline("enroll",candidate);return api.status();}).then(ok=>{if(ok){evidence.setMode("live");autoWorld=placement.confirmed;cue("Target enrolled. Waiting for spatial tracking.");}else cue("Enrollment failed. Try again.");recorder.event("enroll_result",{ok});});}
 function onPipeline(s){
  latest=s;const p=s.pipeline||{},running=p.status==="running";if(running)hadLiveRun=true;
- if(!store.pending)execution.observe(p,performance.now());
- if(p.reference_token&&p.reference_token!==lastTargetRef){lastTargetRef=p.reference_token;}
- el("self-enroll").disabled=!running||store.pending||store.state.busy||!!execution.active;el("self-enroll").hidden=!running||!!p.reference_token||!!selfEnroll.until;el("stationary").disabled=!running||store.pending;
- el("stationary").textContent=p.stationary?"Declare moving":execution.moving?"Confirm arrival on map":"Camera stationary";el("start-world").disabled=!eligibleWorld(s);el("start-world").hidden=!eligibleWorld(s)||autoWorld;el("feet-proxy").disabled=el("target-height").disabled=el("target-width").disabled=store.state.busy&&store.state.stage==="track";showReadiness(s);
+ if(p.reference_token&&p.reference_token!==lastTargetRef){lastTargetRef=p.reference_token;moveCandidate=null;}
+ el("self-enroll").disabled=!running||store.pending||store.state.busy||recoveryActive();el("self-enroll").hidden=!running||!!p.reference_token||!!selfEnroll.until;el("stationary").disabled=!running||store.pending||store.state.manual_recovery?.phase==="moving";
+ el("stationary").textContent=p.stationary?"Declare moving":store.state.manual_recovery?.phase==="moving"?"Confirm arrival on map":"Camera stationary";el("start-world").disabled=!eligibleWorld(s);el("start-world").hidden=!eligibleWorld(s)||autoWorld;el("feet-proxy").disabled=el("target-height").disabled=el("target-width").disabled=store.state.busy&&store.state.stage==="track";showReadiness(s);
  if(!running){selfEnroll.cancel();if(!["starting","stopping"].includes(p.status)){autoWorld=false;autoEnrollRun=null;cue("");}}
- if(!execution.active&&shouldAutoEnroll({pipeline:p,confirmed:placement.confirmed,armed:autoWorld,attemptedRun:autoEnrollRun,pending:store.pending,busy:store.state.busy})){autoEnrollRun=p.run_id;selfEnroll.arm(performance.now());recorder.event("auto_enroll_armed",{run_id:p.run_id});cue("Stand alone facing the camera. Enrolling automatically.");}
- const auto=store.pending||execution.active?{}:selfEnroll.step(s,performance.now());if(auto.message)cue(auto.message,!/^Face the camera ·|^Hold still ·/.test(auto.message));if(auto.candidate)enroll(auto.candidate);
+ if(!recoveryActive()&&shouldAutoEnroll({pipeline:p,confirmed:placement.confirmed,armed:autoWorld,attemptedRun:autoEnrollRun,pending:store.pending,busy:store.state.busy})){autoEnrollRun=p.run_id;selfEnroll.arm(performance.now());recorder.event("auto_enroll_armed",{run_id:p.run_id});cue("Stand alone facing the camera. Enrolling automatically.");}
+ const auto=store.pending||recoveryActive()?{}:selfEnroll.step(s,performance.now());if(auto.message)cue(auto.message,!/^Face the camera ·|^Hold still ·/.test(auto.message));if(auto.candidate)enroll(auto.candidate);
  if(autoWorld&&eligibleWorld(s))startWorld(s);
  
- recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,publication:store.state.publication,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft?{...placement.draft}:null,display_policy:"live_only",execution:execution.active?{id:execution.active.id,phase:execution.active.phase}:null,map_focus:el("workspace").classList.contains("map-focus"),rendered_layers:[...scene.layers.keys()],recovery_detail:el("recovery-detail").textContent}});
+ recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,publication:store.state.publication,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft?{...placement.draft}:null,display_policy:"live_only",map_focus:el("workspace").classList.contains("map-focus"),rendered_layers:[...scene.layers.keys()],recovery_detail:el("recovery-detail").textContent}});
  if(recorder.active)recorder.render();
 }
 el("cancel-selection").onclick=()=>{selfEnroll.cancel();evidence.setMode("live");cue("");};
-el("self-enroll").onclick=()=>{if(execution.active)return;autoWorld=placement.confirmed;autoEnrollRun=latest?.pipeline?.run_id??null;if(selfEnroll.until){selfEnroll.cancel();cue("Enrollment cancelled");return;}evidence.setMode("live");selfEnroll.arm(performance.now());cue("Self enrollment armed. Stand alone facing the camera.");recorder.event("self_enroll_armed",{});};
-el("stationary").onclick=()=>{
- const p=latest?.pipeline;if(!p?.run_id||store.pending||!store.online)return;
- if(execution.moving){cue("Set the camera down, then choose Place at proposed viewpoint and confirm actual pose.");return;}
- const stationary=!p.stationary;
- if(execution.awaiting)execution.cancel("operator_declared_moving_again");
- const displayed=recoveryView(store.state,store.cloud,store.online);
- const hadProposal=!stationary&&displayed.layers.some(l=>l.id==="candidate-heading");
- store.run(async()=>{
-  const current=await api.state();if(current.pipeline?.run_id!==p.run_id||current.pipeline.stationary!==p.stationary)throw Error("Camera changed");
-  // Revalidate the live server proposal immediately before declaring departure.
-  const fresh=await api.status(),view=recoveryView(fresh,store.cloud,true);
-  const instruction=stationary?null:acceptedInstruction(fresh,store.cloud,view,current.pipeline);
-  if(hadProposal&&!instruction)throw Error("Proposal expired or identity changed; check the latest map and retry");
-  const changed=await api.pipeline("stationary",{run_id:p.run_id,epoch:current.epoch,stationary});
-  if(!stationary){
-   selfEnroll.cancel();autoWorld=false;placement.confirmed=false;placement.draft=null;walkingStart=null;chooseWalking=false;drawPlacement();
-   if(instruction&&execution.begin(instruction,changed.pipeline,performance.now())){evidence.setMode("live");scene.orient(true);cue("Follow the green accepted route. Set down the camera at the destination, then confirm actual pose.");}
-   else cue("Camera moving. Reposition and set a new pose.");
-  }else {autoWorld=placement.confirmed;cue("Camera stationary declared; confirm the actual map pose.");}
-  recorder.event("stationarity",{stationary,stationarity_changed_ns:changed.pipeline?.stationarity_changed_ns??null});
-  return api.status();
- });
-};
-el("cancel-execution").onclick=()=>{execution.cancel("operator_cancelled");autoWorld=false;cue("Recovery cancelled. Set and confirm the actual camera pose before tracking.");render();};
-
+el("self-enroll").onclick=()=>{if(recoveryActive())return;autoWorld=placement.confirmed;autoEnrollRun=latest?.pipeline?.run_id??null;if(selfEnroll.until){selfEnroll.cancel();cue("Enrollment cancelled");return;}evidence.setMode("live");selfEnroll.arm(performance.now());cue("Self enrollment armed. Stand alone facing the camera.");recorder.event("self_enroll_armed",{});};
+el("stationary").onclick=()=>{const p=latest?.pipeline;if(!p?.run_id)return;const stationary=!p.stationary;const currentView=recoveryView(store.state,store.cloud,store.online),q=!stationary&&currentView.layers.some(l=>l.id==="candidate-heading")?store.state.belief?.candidates?.[0]:null;store.run(async()=>{const current=await api.state();if(current.pipeline?.run_id!==p.run_id)throw Error("Camera changed");if(q)return api.action({task:"manual_depart",scene_run:store.state.run,run_id:p.run_id,epoch:current.epoch,candidate:q});await api.pipeline("stationary",{run_id:p.run_id,epoch:current.epoch,stationary});return api.status();}).then(ok=>{if(ok){if(!stationary){moveCandidate=q||null;recorder.event("reposition_requested",{candidate:moveCandidate});placement.confirmed=false;autoWorld=false;placement.draft=null;walkingStart=null;chooseWalking=false;drawPlacement();}else autoWorld=placement.confirmed;cue(stationary?"Camera stationary declared":"Camera moving. Reposition and set a new pose.");recorder.event("stationarity",{stationary});render();}});};
+el("cancel-execution").onclick=()=>{const r=store.state.manual_recovery,p=latest?.pipeline;if(!recoveryActive()||!p||store.pending)return;store.run(()=>api.action({task:"manual_cancel",run_id:p.run_id,epoch:latest.epoch,recovery_id:r.id})).then(ok=>{if(ok){autoWorld=false;cue("Recovery cancelled. Confirm actual camera pose before tracking.");render();}});};
 el("start-world").onclick=()=>startWorld();el("feet-proxy").onchange=()=>{autoWorld=placement.confirmed;el("start-world").disabled=!eligibleWorld();showReadiness();};
 el("target-height").oninput=()=>{autoWorld=placement.confirmed;showReadiness();};
 el("source-fit").onclick=()=>sourceScene.fit();
 el("prepare-map").onclick=()=>{if(!store.pending&&!store.state.busy&&store.cloud?.demo)act({task:"demo_grid",scene_run:store.state.run});};
-el("use-viewpoint").onclick=()=>{const q=execution.candidate,p=latest?.pipeline;if(!q||store.state.busy||p?.stationary!==false||gridCellAt(store.cloud?.planning_grid,q.xy)===null)return;walkingStart=null;chooseWalking=false;placement.confirmed=false;autoWorld=false;placement.draft={x:q.xy[0],y:q.xy[1],yaw_deg:q.yaw_rad*180/Math.PI,height:Number(el("pose-height").value),pitch_deg:Number(el("pose-pitch").value),hfov_deg:Number(el("pose-fov").value)};editPlacement(true);drawPlacement();cue("Proposed viewpoint selected. Confirm actual placement after moving.");render();};
+el("use-viewpoint").onclick=()=>{const q=store.state.manual_recovery?.phase==="moving"?store.state.manual_recovery.candidate:null,p=latest?.pipeline;if(!q||store.state.busy||p?.stationary!==false||gridCellAt(store.cloud?.planning_grid,q.xy)===null)return;walkingStart=null;chooseWalking=false;placement.confirmed=false;autoWorld=false;placement.draft={x:q.xy[0],y:q.xy[1],yaw_deg:q.yaw_rad*180/Math.PI,height:Number(el("pose-height").value),pitch_deg:Number(el("pose-pitch").value),hfov_deg:Number(el("pose-fov").value)};editPlacement(true);drawPlacement();cue("Proposed viewpoint selected. Confirm actual placement after moving.");render();};
 el("record-data").onclick=()=>recorder.start(false);el("record-screen").onclick=()=>recorder.start(true);el("record-stop-screen").onclick=()=>recorder.stopScreen();el("record-stop").onclick=()=>recorder.stop();el("record-export").onclick=()=>recorder.exportAll();el("record-clear").onclick=()=>recorder.clear();recorder.render();
 
 function number(id,min,max){const n=el(id).valueAsNumber;if(!Number.isInteger(n)||n<min||n>max)throw Error("Invalid "+id);return n;}
@@ -112,15 +91,13 @@ const splitter=el("splitter"),workspace=el("workspace");let split=.34,drag=false
 function renderEvidence(s){
   const next=evidenceMode(s,store.online);
   if(next!==mode){evidence.leave();mode=next;}
-  if(mode!=="live"){if(hadLiveRun&&store.online){hadLiveRun=false;execution.cancel("camera_stopped");placement.confirmed=false;placement.draft=null;autoWorld=false;autoEnrollRun=null;drawPlacement();}selfEnroll.cancel();el("self-enroll").disabled=true;el("stationary").disabled=true;el("start-world").disabled=true;cue("");}
+  if(mode!=="live"){if(hadLiveRun&&store.online){hadLiveRun=false;moveCandidate=null;placement.confirmed=false;placement.draft=null;autoWorld=false;autoEnrollRun=null;drawPlacement();}selfEnroll.cancel();el("self-enroll").disabled=true;el("stationary").disabled=true;el("start-world").disabled=true;cue("");}
   if(mode==="live"){evidence.live().then(()=>{if(mode==="live"&&!recoveryView(store.state,store.cloud,store.online).target)el("target").textContent=evidence.targetLabel;});return;}
   evidence.empty(mode==="offline"?"Disconnected":"Camera off",mode==="offline"?"Reconnect to the local server.":"Start camera to observe.");
   el("source-state").textContent=mode==="offline"?"Offline":"Off";el("source-caption").textContent="No live image";el("camera-evidence").textContent="—";
 }
 function render(){
   const s=store.state,c=store.cloud,a=allow();
-  if(!store.online&&execution.active)execution.cancel("server_disconnected");
-  if(!store.pending&&store.online&&execution.active&&!["starting","running","stopping"].includes(s.pipeline_status))execution.cancel("camera_stopped");
   const wasRecording=recorder.active;
   recorder.syncCamera(s.pipeline_status,store.online,{scene_run:s.run,camera_run:s.pipeline_run_id??null,map_id:c?.map_id,placement:placement.draft,target_height_cm:el("target-height").valueAsNumber});
   if(!wasRecording&&recorder.active)scene.schedule();
@@ -132,7 +109,7 @@ function render(){
   const saved=s.saved||[],key=JSON.stringify(saved);
   if(savedKey!==key){const prev=el("saved").value;savedKey=key;el("saved").replaceChildren(new Option("Saved scenes",""),...saved.filter(v=>v.run&&v.completed?.some(stage=>["import_scene","reconstruct"].includes(stage))).map(v=>new Option(v.run.slice(0,8)+(v.completed.includes("import_scene")?" · imported":""),v.run)));if(saved.some(v=>v.run===prev))el("saved").value=prev;}
   el("load").disabled=!a.load||!el("saved").value;el("saved").disabled=!a.load;el("choose").disabled=!a.import;
-  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);sourceScene.setCloud(c?{...c,display_geometry:null,planning_grid:null,occupancy_surface:null}:null);placement={confirmed:false,draft:null,editing:false};walkingStart=null;chooseWalking=false;execution.cancel("scene_changed");editPlacement(false);autoWorld=false;const surface=validOccupancySurface(c?.occupancy_surface,c?.planning_grid);el("solid").checked=surface;el("solid").disabled=!surface;el("occupancy-variant").value="cutaway";el("points").checked=!!c&&!c.demo;scene.configure({solid:surface,occupancy:"cutaway",points:el("points").checked,cameras:el("cameras").checked});if(c?.demo)scene.orient(true);}
+  if(c!==lastCloud){lastCloud=c;scene.setCloud(c);sourceScene.setCloud(c?{...c,display_geometry:null,planning_grid:null,occupancy_surface:null}:null);placement={confirmed:false,draft:null,editing:false};walkingStart=null;chooseWalking=false;moveCandidate=null;editPlacement(false);autoWorld=false;const surface=validOccupancySurface(c?.occupancy_surface,c?.planning_grid);el("solid").checked=surface;el("solid").disabled=!surface;el("occupancy-variant").value="cutaway";el("points").checked=!!c&&!c.demo;scene.configure({solid:surface,occupancy:"cutaway",points:el("points").checked,cameras:el("cameras").checked});if(c?.demo)scene.orient(true);}
   const mapReady=validPlanningGrid(c?.planning_grid,c?.map_id),surfaceReady=validOccupancySurface(c?.occupancy_surface,c?.planning_grid);el("map-legend").hidden=!mapReady;
   el("source-world-empty").hidden=!(!c?.points?.length);el("source-cloud-state").textContent=c?"Imported":"No scene";el("source-cloud-caption").textContent=c?c.points.length.toLocaleString()+" source preview points":"Source geometry";
   el("prepare-map").hidden=!c?.demo||(mapReady&&surfaceReady);el("prepare-map").disabled=store.pending||s.busy||["starting","running","stopping"].includes(s.pipeline_status)||!s.runtime?.atlas?.configured;
@@ -154,35 +131,39 @@ function render(){
   el("pose").textContent=s.pose_current?spatial.pose:placement.confirmed?"Assumed · ready":"Unlocalized";
   el("target").textContent=spatial.target||(mode==="live"?evidence.targetLabel:"—");
   el("recovery").textContent=spatial.recovery;
-  const previousExecutionResult=execution.result;
-  if(!store.pending&&store.online)execution.world(s,c,spatial,performance.now());
-  const executionCompleted=execution.result!==previousExecutionResult&&execution.result?.success;
-  const shown=execution.moving?{...spatial,layers:execution.layers,detail:execution.label(performance.now()),recovery:"Executing accepted route"}:spatial;
-  if(execution.active){el("recovery").textContent=execution.moving?"Executing route":"Awaiting reacquisition";if(execution.moving)el("pose").textContent="Moving · unknown";}
+  const execution=executionView(s.manual_recovery,c,s.pipeline_run_id,s.run,store.online);
+  const shown=execution||spatial;
+  if(execution){el("recovery").textContent=execution.recovery;el("pose").textContent="Moving · pose invalid";}
+  const rstate=store.online?s.manual_recovery:null;
+  const validRecovery=rstate?.run_id===s.pipeline_run_id&&rstate?.scene_run===s.run&&rstate?.map_id===c?.map_id&&rstate?.grid_id===c?.planning_grid?.grid_id;
+  const phase=validRecovery?rstate.phase:null;
+  const result=phase==="reacquired"?"Identity reacquired · "+((rstate.reacquisition_ns-rstate.departure_ns)/1e9).toFixed(1)+" s from departure":phase==="failed"?"Recovery ended":phase==="arrived"?"Arrival confirmed · awaiting identity":execution?"Executing accepted route · spatial tracking suspended":"";
+  el("execution-status").textContent=result;el("execution-status").hidden=!result;
+  el("execution-key").hidden=!execution;
+  el("cancel-execution").hidden=!validRecovery||!recoveryActive();
+  el("cancel-execution").disabled=store.pending;
+  if(phase==="arrived")el("recovery").textContent="Awaiting reacquisition";
+  if(phase==="reacquired"&&lastRecoveryResult!==rstate.id){lastRecoveryResult=rstate.id;cue(result);}
   renderRecovery(scene,shown);
   el("recovery-key").hidden=!shown.layers.some(l=>["candidate-path","candidate-heading","search-region","forecast"].includes(l.id));
   el("recovery-detail").textContent=shown.detail||"";
-  el("execution-status").textContent=execution.label(performance.now());el("execution-status").hidden=!el("execution-status").textContent;
-  el("execution-key").hidden=!execution.moving;el("cancel-execution").hidden=!execution.active;el("cancel-execution").disabled=store.pending;
-  if(execution.awaiting)el("recovery-detail").textContent=execution.label(performance.now());
-  if(!execution.active&&s.belief?.status==="OBSERVED"&&s.belief.ground_measurement?.method)el("recovery-detail").textContent="Observed via "+s.belief.ground_measurement.method.replaceAll("_"," ");
+  if(!execution&&s.belief?.status==="OBSERVED"&&s.belief.ground_measurement?.method)el("recovery-detail").textContent="Observed via "+s.belief.ground_measurement.method.replaceAll("_"," ");
   el("motion-detail").textContent=spatial.motionDetail||"";el("motion-key").hidden=!spatial.motionDetail&&!shown.layers.some(l=>l.id==="motion-trail");
   const blocker=shown.layers.find(l=>l.id==="occluding-voxel");if(blocker&&c)sourceScene.setLayer("occluding-voxel",blocker);else sourceScene.removeLayer("occluding-voxel");
-  el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!execution.candidate||s.busy||store.pending||!store.online||latest?.pipeline?.stationary!==false;
+  el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!execution||s.busy||latest?.pipeline?.stationary!==false;
 
   const now=s.belief?.status==="OBSERVED"&&spatial.target==="Observed"?"observed":s.belief?.status==="PREDICTED"&&spatial.target?"predicted":"unknown";
-  if(!execution.active&&now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready. Walk behind the obstacle.");else if(now==="predicted")cue("Target lost. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Replay available after stopping.");}
-  if(now!=="predicted")announcedCandidate=false;else if(!execution.active&&s.belief?.candidates?.length&&!announcedCandidate){announcedCandidate=true;cue("Recovery viewpoint available. Check the proposed path before moving.");}
-  if(executionCompleted)cue(execution.result.message);
+  if(!recoveryActive()&&phase!=="reacquired"&&now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready. Walk behind the obstacle.");else if(now==="predicted")cue("Target lost. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Replay available after stopping.");}
+  if(now!=="predicted")announcedCandidate=false;else if(!recoveryActive()&&s.belief?.candidates?.length&&!announcedCandidate){announcedCandidate=true;cue("Recovery viewpoint available. Check the proposed path before moving.");}
   lastSpatial=now;
   el("runtime").textContent=s.runtime?.atlas?.configured?"Atlas connected":"Atlas runtime unavailable";el("log").textContent=[...(c?.reconstruction?.warnings||[]),s.log||""].filter(Boolean).join("\n");
   showReadiness();renderEvidence(s);
-  const r=registry.collect({el,api,store,scene,evidence,placement,mode,allow:a,act,choose,number,startCamera,execution});
+  const r=registry.collect({el,api,store,scene,evidence,placement,mode,allow:a,act,choose,number,startCamera});
   actions(r.actions);el("integration").textContent=r.notes.join(" ");el("integration").hidden=!r.notes.length;
 }
 el("live").onclick=event=>{
-  if(!store.online||store.pending||mode!=="live"||execution.active)return;
+  if(!store.online||store.pending||mode!=="live"||recoveryActive())return;
   const selection=evidence.selection(event);if(!selection)return;
   enroll(selection);
 };
-store.subscribe(render);render();(async function poll(){await store.poll();setTimeout(poll,store.state.busy&&store.state.stage==="track"?250:600);})();window.addEventListener("pagehide",()=>{execution.cancel("page_closed");evidence.reset();recorder.stop("Page closed");});window.addEventListener("beforeunload",e=>{if(recorder.active||recorder.pending||recorder.replay.busy||recorder.exporting||recorder.recordings.size){e.preventDefault();e.returnValue="";}});
+store.subscribe(render);render();(async function poll(){await store.poll();setTimeout(poll,store.state.busy&&store.state.stage==="track"?250:600);})();window.addEventListener("pagehide",()=>{evidence.reset();recorder.stop("Page closed");});window.addEventListener("beforeunload",e=>{if(recorder.active||recorder.pending||recorder.replay.busy||recorder.exporting||recorder.recordings.size){e.preventDefault();e.returnValue="";}});
