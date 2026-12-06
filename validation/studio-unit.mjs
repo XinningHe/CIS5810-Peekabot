@@ -184,3 +184,16 @@ assert.equal(executionView(instruction,executionCloud,"other","scene",true),null
 assert.equal(executionView({...instruction,phase:"arrived"},executionCloud,"camera","scene",true),null);
 assert.equal(executionView(instruction,executionCloud,"camera","scene",false),null);
 console.log("PASS: server execution overlays scoped to active run and map");
+
+const {SegmentIndex}=await load("segments.js");
+const segmentIndex=new SegmentIndex(),segmentAnchor={camera_run:"r",capture_ns:100,frame_id:1,replay_s:1};
+assert.equal(segmentIndex.start("distractor",null),false);
+assert.equal(segmentIndex.start("distractor",segmentAnchor),true);
+assert.equal(segmentIndex.start("fov_exit",segmentAnchor),false);
+assert.equal(segmentIndex.end({...segmentAnchor,capture_ns:200,frame_id:2,replay_s:2}).complete,true);
+assert.equal(segmentIndex.start("distractor",{...segmentAnchor,capture_ns:300}),true);
+assert.equal(segmentIndex.end({...segmentAnchor,camera_run:"other"}).complete,false);
+assert.equal(segmentIndex.start("active_recovery",segmentAnchor),true);
+assert.equal(segmentIndex.end(segmentAnchor,false).complete,false);
+assert.deepEqual(segmentIndex.entries.map(v=>v.id),[1,2,3]);
+console.log("PASS: repeated scenario labels, nonoverlap, run scoping and incomplete segments");

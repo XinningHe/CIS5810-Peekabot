@@ -39,15 +39,15 @@ export class ExperimentRecorder{
   if(this.savedDataBytes>=96*1024*1024){this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.render();return;}
   if(this.exporting)return;
   this.recordingId=++this.recordingNumber;this.recordings.set(this.recordingId,{recording:this.recordingId,scene_run:null,camera_run:null});this.bindContext(this.recordingId,{...this.cameraContext,...context});this.receipt=null;
-  this.segments=new SegmentIndex();this.latestEvidence=null;
+  this.segments=new SegmentIndex();this.latestEvidence=null;this.segmentsSaved=false;
   this.suppressed=false;this.started=performance.now();this.events=[];this.dataBytes=0;this.part=1;this.active=true;this.reason="";
   this.event("start",{schema:"peekabot-ui-log/2",origin,sample_rate:"UI poll only",...context});this.replay.start(this.started,this.recordingId,Number(this.el("replay-fps")?.value)||8);this.render();
  }
  updateEvidence(p){
-  if(p?.status==="running"&&!p.frame_stale&&Number.isFinite(p.t_capture_ns)&&p.run_id===this.recordings.get(this.recordingId)?.camera_run)this.latestEvidence={camera_run:p.run_id,capture_ns:p.t_capture_ns,frame_id:p.frame_id,performance:p.performance??null};
-  else if(p?.status!=="running"||p?.frame_stale)this.latestEvidence=null;
+  if(p?.status==="running"&&!p.frame_stale&&Number.isFinite(p.t_capture_ns)&&p.run_id===this.recordings.get(this.recordingId)?.camera_run)this.latestEvidence={camera_run:p.run_id,capture_ns:p.t_capture_ns,frame_id:p.frame_id,performance:p.performance??null,received_ms:performance.now()};
+  else this.latestEvidence=null;
  }
- anchor(){return this.latestEvidence?{...this.latestEvidence,replay_s:Math.max(0,(performance.now()-this.started)/1000),utc:new Date().toISOString()}:null;}
+ anchor(){return this.latestEvidence&&performance.now()-this.latestEvidence.received_ms<=1500?{...this.latestEvidence,replay_s:Math.max(0,(performance.now()-this.started)/1000),utc:new Date().toISOString()}:null;}
  startSegment(label){
   if(!this.active||!this.segments.start(label,this.anchor()))return;
   this.event("segment_start",this.segments.open);this.render();
@@ -57,6 +57,8 @@ export class ExperimentRecorder{
   this.event("segment_end",entry);this.render();
  }
  saveSegments(){
+  if(this.segmentsSaved)return;
+  this.segmentsSaved=true;
   if(this.segments.open)this.endSegment(false);
   if(this.segments.entries.length)this.retain("segments",new Blob([JSON.stringify({schema:"peekabot-segments/1",recording:this.recordingId,boundary_note:"Latest published capture timestamp and approximate composite video time; operator labels, not ground truth",segments:this.segments.entries},null,2)],{type:"application/json"}),"json",this.recordingId);
  }
@@ -177,7 +179,7 @@ export class ExperimentRecorder{
   e("record-clear").disabled=this.active||this.cameraActive||this.pending||!!this.recorder||this.replay.busy||this.exporting||!this.receipt;
   e("record-status").textContent=this.active?"Data recording · "+Math.round((performance.now()-this.started)/1000)+"s"+(this.recorder?" · Screen on":this.pending?" · Screen permission pending":"")+(this.reason?" · "+this.reason:""):this.reason||"Automatic data recording on camera start";
   if(this.replay.status)e("record-status").textContent+=" · "+this.replay.status;
-  if(e("segment-start"))e("segment-start").disabled=!this.active||!this.latestEvidence||!!this.segments.open;
+  if(e("segment-start"))e("segment-start").disabled=!this.active||!this.anchor()||!!this.segments.open;
   if(e("segment-end"))e("segment-end").disabled=!this.active||!this.segments.open;
   if(e("segment-status"))e("segment-status").textContent=this.segments.open?"Recording "+this.segments.open.label+" #"+this.segments.open.id:this.segments.entries.length+" labeled segments";
   const list=e("segment-list");
