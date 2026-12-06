@@ -155,3 +155,6 @@ const shiftedView=recoveryView(shifted, demoCloud,true);
 assert.ok(shiftedView.layers.some(l=>l.id==="resolved-start"));
 assert.match(shiftedView.detail,/4.2 cm/);
 console.log("PASS: resolved walking origin remains explicit");
+
+const {strokeMesh,overlayStyle}=await load("scene.js");const sm=strokeMesh(new Float32Array([0,0,0,1,0,0]),new Float32Array([1,0,0,0,1,0]));assert.equal(sm.positions.length,18);assert.equal(sm.other.length,18);assert.equal(sm.side.length,6);assert.deepEqual(Array.from(sm.side),[1,-1,-1,-1,-1,1]);assert.ok(overlayStyle("candidate-path").width>overlayStyle("motion-trail").width);assert.equal(strokeMesh(new Float32Array(6),new Float32Array(6)).positions.length,0);
+const fill=searchView.layers.find(l=>l.id==="search-fill");assert.equal(fill.primitive,"triangles");assert.equal(fill.positions.length,18);assert.ok(fill.opacity>0&&fill.opacity<1);assert.ok(liveView.layers.some(l=>l.id==="live-search-fill"));assert.ok(shiftedView.layers.some(l=>l.id==="candidate-start"));console.log("PASS: thick stroke geometry, exact region fill, and distinct route markers");
