@@ -222,7 +222,7 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
             raise ValueError("Estimated demo requires the confirmed camera XY")
     runtime=EvidenceSession(scene, voxels, camera,
         mode="live",robot_xy=robot_xy,robot_yaw=robot_yaw,
-        max_gap_s=5., prediction_horizon_s=1.5, estimated_demo=estimated)
+        max_gap_s=30. if estimated else 5., prediction_horizon_s=1.5, estimated_demo=estimated)
     if estimated:
         display = json.loads((folder/"cloud.json").read_text()).get("planning_grid",{})
         if display.get("grid_id") != runtime.planning_grid_id:
@@ -256,8 +256,8 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
         import hashlib
         import sys
         import platform
-        from atlas.perception import demo_search, evidence_runtime, planner, grid, belief, geometry, demo_landmarks, motion_diagnostics as motion_module
-        modules=(demo_search,evidence_runtime,planner,grid,belief,geometry,demo_landmarks,motion_module)
+        from atlas.perception import demo_search, search_belief, evidence_runtime, planner, grid, belief, geometry, demo_landmarks, motion_diagnostics as motion_module
+        modules=(demo_search,search_belief,evidence_runtime,planner,grid,belief,geometry,demo_landmarks,motion_module)
         fingerprints={m.__name__:hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest() for m in modules}
         fingerprints["peekabot.atlas_worker"]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         write_json(folder/("trial-"+trial_id+".json"),dict(schema="peekabot-trial/1",
@@ -268,7 +268,8 @@ def track(folder, episode, episode_id, robot_xy, robot_yaw):
             python=sys.version,architecture=platform.machine(),source_sha256=fingerprints,
             policy=dict(short_horizon_s=runtime.prediction_horizon_s,search_expiry_s=runtime.max_gap_s,
                         filter_q=runtime.filter.q,target_max_speed=demo_search.TARGET_SPEED_M_S,
-                        camera_speed=demo_search.SPEED_M_S,arrival_budget=demo_search.ARRIVAL_BUDGET_S)))
+                        camera_speed=demo_search.SPEED_M_S,arrival_budget=demo_search.ARRIVAL_BUDGET_S,
+                        search_model="recursive_cardinal_grid",negative_evidence_interval_ns=search_belief.EVIDENCE_INTERVAL_NS)))
     with open(episode) as f, log.open("x") as record:
         f.seek(0,2)
         while True:

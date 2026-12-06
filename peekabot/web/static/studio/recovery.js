@@ -14,6 +14,7 @@ export function recoveryView(s,cloud,online){
   result.target=b.status==="OBSERVED"?"Observed":b.prediction_phase==="search_only"?"Uncertain search":"Predicted";
   result.recovery=b.status==="OBSERVED"?"Tracking":b.simulated_robot?.state==="moving"?"Simulating":b.candidates?.length?(b.candidates[0].action==="rotate"?"Rotate in place":"Candidate available"):"Searching";
   result.detail=b.status==="PREDICTED"?(b.planning_reason||"Evaluating viewpoints"):"";
+  if(estimated&&b.status==="PREDICTED"&&Number.isFinite(b.search_deadline_ns)&&Number.isFinite(b.time_ns))result.detail+=" · Search remaining "+Math.max(0,(b.search_deadline_ns-b.time_ns)/1e9).toFixed(1)+" s";
   const region=b.search_region,grid=cloud?.planning_grid;
   const visibleRejected=estimated&&b.status==="PREDICTED"&&["innovation_rejected","no_usable_box_projection","no_usable_height_landmark","no_usable_full_body_box","footpoint_proxy_not_enabled_or_clipped"].includes(b.reason);
   if(estimated&&region?.schema==="atlas-search-region/1"&&grid&&Array.isArray(region.runs)&&region.runs.length<=100000){
@@ -73,7 +74,7 @@ export function recoveryView(s,cloud,online){
     else if(b.candidates?.[0]?.score>0){
       const q=b.candidates[0];layer("candidate-path",q.path_xy,[.10,.80,1]);
       if(Number.isFinite(q.length_m)&&Number.isFinite(q.arrival_s)){
-        const gain=Number.isFinite(q.visibility_gain)?" · +"+Math.round(100*q.visibility_gain)+" pp "+(q.visibility_heights_m?.length>1?"body visibility":"visibility"):"";
+        const gain=Number.isFinite(q.visibility_gain)?" · +"+Math.round(100*q.visibility_gain)+" pp "+(q.visibility_policy==="body_detectability_proxy"?"detectability proxy":q.visibility_heights_m?.length>1?"body visibility":"visibility"):"";
         result.detail=(q.action==="rotate"?"Rotate in place":q.length_m.toFixed(2)+" m route")+" · "+q.arrival_s.toFixed(1)+" s"+gain+(result.detail?" · "+result.detail:"");
       }
       if(q.action==="translate"&&Number.isFinite(q.start_resolution_offset_m)&&q.start_resolution_offset_m>0&&finiteXY(q.resolved_walking_start_xy)){
