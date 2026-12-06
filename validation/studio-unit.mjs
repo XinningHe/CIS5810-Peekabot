@@ -148,3 +148,10 @@ assert.equal(shouldAutoEnroll({...autoArgs,pipeline:{...autoArgs.pipeline,refere
 assert.equal(shouldAutoEnroll({...autoArgs,confirmed:false}),false);
 assert.equal(shouldAutoEnroll({...autoArgs,pending:true}),false);
 console.log("PASS: automatic enrollment once per confirmed camera run");
+
+// Recovery details distinguish body-height visibility and the adjusted walking start.
+const shifted={...newDemo,belief:{...newDemo.belief,candidates:[{...newDemo.belief.candidates[0],action:"translate",start_resolution_offset_m:.04158,resolved_walking_start_xy:[.1,.2],visibility_heights_m:[.368,.736,1.104,1.472,1.748]}]}};
+const shiftedView=recoveryView(shifted, demoCloud,true);
+assert.ok(shiftedView.layers.some(l=>l.id==="resolved-start"));
+assert.match(shiftedView.detail,/4.2 cm/);
+console.log("PASS: resolved walking origin remains explicit");

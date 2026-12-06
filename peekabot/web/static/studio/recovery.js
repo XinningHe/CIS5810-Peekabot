@@ -63,8 +63,13 @@ export function recoveryView(s,cloud,online){
     else if(b.candidates?.[0]?.score>0){
       const q=b.candidates[0];layer("candidate-path",q.path_xy,[.42,.80,1]);
       if(Number.isFinite(q.length_m)&&Number.isFinite(q.arrival_s)){
-        const gain=Number.isFinite(q.visibility_gain)?" · +"+Math.round(100*q.visibility_gain)+" pp visibility":"";
+        const gain=Number.isFinite(q.visibility_gain)?" · +"+Math.round(100*q.visibility_gain)+" pp "+(q.visibility_heights_m?.length>1?"body visibility":"visibility"):"";
         result.detail=(q.action==="rotate"?"Rotate in place":q.length_m.toFixed(2)+" m route")+" · "+q.arrival_s.toFixed(1)+" s"+gain+(result.detail?" · "+result.detail:"");
+      }
+      if(q.action==="translate"&&Number.isFinite(q.start_resolution_offset_m)&&q.start_resolution_offset_m>0&&finiteXY(q.resolved_walking_start_xy)){
+        const [x,y]=q.resolved_walking_start_xy;
+        layer("resolved-start",[[x-.07,y],[x+.07,y],[x,y],[x,y-.07],[x,y+.07]],[.42,.80,1]);
+        result.detail+=" · Start adjusted "+(q.start_resolution_offset_m*100).toFixed(1)+" cm (manual pickup; not planned)";
       }
       if(finiteXY(q.xy)&&Number.isFinite(q.yaw_rad)){const x=q.xy[0],y=q.xy[1],a=q.yaw_rad;layer("candidate-heading",[[x-.14,y],[x+.14,y],[x,y],[x,y-.14],[x,y+.14],[x,y],[x+.5*Math.cos(a),y+.5*Math.sin(a)]],[.42,.80,1]);}
     }
@@ -72,7 +77,7 @@ export function recoveryView(s,cloud,online){
   return result;
 }
 export function renderRecovery(scene,view){
-  const ids=["motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","occluding-voxel","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
+  const ids=["motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","resolved-start","occluding-voxel","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
   for(const id of ids){const l=view.layers.find(x=>x.id===id);if(l)scene.setLayer(id,l);else scene.removeLayer(id);}
 }
 
