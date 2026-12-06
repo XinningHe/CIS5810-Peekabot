@@ -29,7 +29,7 @@ export class TrialReplay{
   try{g.fillStyle="#11191e";g.fillRect(0,0,720,520);g.drawImage(canvas,...rect);this.mapReady=true;this.mapStamp=stamp??null;}
   catch(e){this.mapReady=false;this.mapStamp=null;this.event("replay_map_error",{message:String(e.message||e)});}
  }
- start(started){
+ start(started,recording){
   if(this.current)return;
   if(this.savedBytes+[...this.finishing].reduce((n,v)=>n+v.bytes,0)>=TOTAL_LIMIT){this.status="Replay storage limit · download and clear";this.onChange();return;}
   let stream=null;
@@ -40,10 +40,10 @@ export class TrialReplay{
    const options={videoBitsPerSecond:1600000};
    for(const mime of ["video/webm;codecs=vp8","video/webm","video/mp4"]){if(MediaRecorder.isTypeSupported?.(mime)){options.mimeType=mime;break;}}
    stream=canvas.captureStream(REPLAY_FPS);
-   const media=new MediaRecorder(stream,options),trial={media,stream,g,canvas,chunks:[],bytes:0,started,timer:null,frames:0,cameraFrames:0,mapFrames:0,errors:0,reason:"Camera session ended"};
+   const media=new MediaRecorder(stream,options),trial={media,stream,g,canvas,chunks:[],bytes:0,started,recording,timer:null,frames:0,cameraFrames:0,mapFrames:0,errors:0,reason:"Camera session ended"};
    this.current=trial;this.mapReady=false;this.mapStamp=null;this.status="Replay recording";
    media.ondataavailable=e=>{if(!e.data?.size)return;trial.chunks.push(e.data);trial.bytes+=e.data.size;const pending=[...this.finishing].reduce((n,v)=>n+v.bytes,0);if(trial.bytes>=TRIAL_LIMIT||this.savedBytes+pending+trial.bytes>=TOTAL_LIMIT){if(this.current===trial)this.stop("Replay storage limit");}};
-   media.onstop=()=>{clearInterval(trial.timer);trial.stream.getTracks().forEach(t=>t.stop());this.finishing.delete(trial);if(this.current===trial)this.current=null;const mime=media.mimeType||"video/webm",blob=new Blob(trial.chunks,{type:mime});if(blob.size){this.savedBytes+=blob.size;this.onSaved(blob,mime.includes("mp4")?"mp4":"webm");}if(!this.current)this.status=blob.size?"Replay ready"+(trial.cameraFrames===0?" · no camera frames captured":"")+(trial.mapFrames===0?" · no map frames captured":"")+(trial.errors?" · capture warnings":""):"Replay empty";this.event("replay_finished",{frames:trial.frames,camera_frames:trial.cameraFrames,map_frames:trial.mapFrames,errors:trial.errors,bytes:blob.size,reason:trial.reason});this.onChange();};
+   media.onstop=()=>{clearInterval(trial.timer);trial.stream.getTracks().forEach(t=>t.stop());this.finishing.delete(trial);if(this.current===trial)this.current=null;const mime=media.mimeType||"video/webm",blob=new Blob(trial.chunks,{type:mime});if(blob.size){this.savedBytes+=blob.size;this.onSaved(blob,mime.includes("mp4")?"mp4":"webm",trial.recording);}if(!this.current)this.status=blob.size?"Replay ready"+(trial.cameraFrames===0?" · no camera frames captured":"")+(trial.mapFrames===0?" · no map frames captured":"")+(trial.errors?" · capture warnings":""):"Replay empty";this.event("replay_finished",{frames:trial.frames,camera_frames:trial.cameraFrames,map_frames:trial.mapFrames,errors:trial.errors,bytes:blob.size,reason:trial.reason});this.onChange();};
    media.onerror=e=>{this.event("replay_error",{message:String(e.error?.message||"MediaRecorder error")});if(this.current===trial)this.stop("Video recorder error");};
    this.draw(trial);media.start(1000);trial.timer=setInterval(()=>this.draw(trial),1000/REPLAY_FPS);
    this.event("replay_start",{fps:REPLAY_FPS,width:REPLAY_WIDTH,height:REPLAY_HEIGHT,source:"displayed_camera_and_rendered_map",synchronized:false,audio:false});this.onChange();

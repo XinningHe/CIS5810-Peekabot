@@ -113,7 +113,7 @@ assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_curre
 const {ExperimentRecorder}=await load("session.js");
 const fakeNodes=new Map(),fakeEl=id=>{if(!fakeNodes.has(id))fakeNodes.set(id,{disabled:false,textContent:"",children:[],append(a){this.children.push(a)},replaceChildren(){this.children=[]}});return fakeNodes.get(id)};
 const recording=new ExperimentRecorder(fakeEl),saved=[];recording.replay.start=()=>{};recording.replay.stop=()=>{};
-recording.link=(label,blob,ext)=>{saved.push({label,blob,ext});recording.urls.push("test:"+saved.length)};
+const retain=recording.retain.bind(recording);recording.retain=(kind,blob,ext,id)=>{saved.push({kind,blob,ext,id});retain(kind,blob,ext,id)};
 recording.syncCamera("starting",true,{scene_run:"demo"});
 assert.equal(recording.active,true);
 recording.event("enroll",{target:"t"});
@@ -137,7 +137,7 @@ recording.syncCamera("starting",true);
 assert.equal(recording.active,true);
 recording.stop();
 assert.equal(saved.length,3);
-assert.equal(recording.urls.length,3);
+assert.equal(recording.files.length,3);assert.equal(recording.recordings.size,3);assert.equal(recording.receipt,null);
 console.log("PASS: automatic recording lifecycle, disconnect, manual pause, and retained downloads");
 
 const {shouldAutoEnroll}=await load("session.js");
