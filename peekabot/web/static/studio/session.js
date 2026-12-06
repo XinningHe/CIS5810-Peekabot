@@ -1,3 +1,4 @@
+import {TrialReplay} from "./replay.js";
 import {soleCandidate} from "./target.js";
 export class SelfEnroll{
  constructor(){this.cancel();}
@@ -19,6 +20,7 @@ export class ExperimentRecorder{
  constructor(el){
   this.el=el;this.active=false;this.pending=false;this.events=[];this.urls=[];this.recorder=null;this.stream=null;this.chunks=[];this.bytes=0;this.started=0;this.reason="";
   this.cameraActive=false;this.suppressed=false;this.cameraStatus=null;this.part=0;this.dataBytes=0;this.savedDataBytes=0;this.savedVideoBytes=0;this.screenGeneration=0;
+  this.replay=new TrialReplay(el,{event:(kind,data)=>this.event(kind,data),onSaved:(blob,ext)=>{const url=this.link("Trial replay · camera + map",blob,ext);const video=this.el("trial-replay");if(video){video.src=url;video.hidden=false;}},onChange:()=>this.render()});
  }
  syncCamera(status,online=true,context={}){
   if(!online)return;
@@ -31,7 +33,7 @@ export class ExperimentRecorder{
   if(this.active)return;
   if(this.savedDataBytes>=96*1024*1024){this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.render();return;}
   this.suppressed=false;this.started=performance.now();this.events=[];this.dataBytes=0;this.part=1;this.active=true;this.reason="";
-  this.event("start",{schema:"peekabot-ui-log/2",origin,sample_rate:"UI poll only",...context});this.render();
+  this.event("start",{schema:"peekabot-ui-log/2",origin,sample_rate:"UI poll only",...context});this.replay.start(this.started);this.render();
  }
  event(kind,data){
   if(!this.active)return;
@@ -40,7 +42,7 @@ export class ExperimentRecorder{
   catch(e){line=JSON.stringify({kind:"serialization_error",data:{event:kind,message:String(e)}})+"\n";}
   const size=new TextEncoder().encode(line).length;
   if(size>8*1024*1024||this.savedDataBytes+this.dataBytes+size>96*1024*1024){
-   this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.active=false;this.flushData();this.stopScreen(this.reason);return;
+   this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.active=false;this.flushData();this.replay.stop(this.reason);this.stopScreen(this.reason);return;
   }
   if(this.events.length>=2500||this.dataBytes+size>8*1024*1024)this.flushData();
   this.events.push(line);this.dataBytes+=size;
@@ -86,15 +88,17 @@ export class ExperimentRecorder{
  }
  link(label,blob,ext){
   const url=URL.createObjectURL(blob);this.urls.push(url);
-  const a=document.createElement("a");a.href=url;a.download="peekabot-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+this.urls.length+"."+ext;a.textContent=label;this.el("record-downloads").append(a);
+  const a=document.createElement("a");a.href=url;a.download="peekabot-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+this.urls.length+"."+ext;a.textContent=label;this.el("record-downloads").append(a);return url;
  }
  stop(reason="Stopped by operator",suppress=true){
   if(suppress)this.suppressed=true;
+  this.replay.stop(reason);
   if(this.active){this.event("stop",{reason});this.active=false;this.flushData();}
   this.reason=reason;this.stopScreen(reason);this.render();
  }
  clear(){
-  if(this.active||this.pending||this.recorder)return;
+  if(this.active||this.pending||this.recorder||this.replay.busy)return;
+  const video=this.el("trial-replay");if(video){video.pause?.();video.removeAttribute?.("src");video.load?.();video.hidden=true;}this.replay.clear();
   for(const url of this.urls)URL.revokeObjectURL(url);
   this.urls=[];this.savedDataBytes=0;this.savedVideoBytes=0;this.el("record-downloads").replaceChildren();this.reason="Recordings cleared";this.render();
  }
@@ -104,8 +108,9 @@ export class ExperimentRecorder{
   e("record-screen").disabled=this.pending||!!this.recorder;
   e("record-stop-screen").disabled=!this.recorder&&!this.pending;
   e("record-stop").disabled=!this.active&&!this.pending&&!this.recorder;
-  e("record-clear").disabled=this.active||this.pending||!!this.recorder||!this.urls.length;
+  e("record-clear").disabled=this.active||this.pending||!!this.recorder||this.replay.busy||!this.urls.length;
   e("record-status").textContent=this.active?"Data recording · "+Math.round((performance.now()-this.started)/1000)+"s"+(this.recorder?" · Screen on":this.pending?" · Screen permission pending":"")+(this.reason?" · "+this.reason:""):this.reason||"Automatic data recording on camera start";
+  if(this.replay.status)e("record-status").textContent+=" · "+this.replay.status;
  }
 }
 

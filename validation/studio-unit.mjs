@@ -112,7 +112,7 @@ assert.match(worldReadiness({...ready,status:{busy:true,stage:"track",pose_curre
 
 const {ExperimentRecorder}=await load("session.js");
 const fakeNodes=new Map(),fakeEl=id=>{if(!fakeNodes.has(id))fakeNodes.set(id,{disabled:false,textContent:"",children:[],append(a){this.children.push(a)},replaceChildren(){this.children=[]}});return fakeNodes.get(id)};
-const recording=new ExperimentRecorder(fakeEl),saved=[];
+const recording=new ExperimentRecorder(fakeEl),saved=[];recording.replay.start=()=>{};recording.replay.stop=()=>{};
 recording.link=(label,blob,ext)=>{saved.push({label,blob,ext});recording.urls.push("test:"+saved.length)};
 recording.syncCamera("starting",true,{scene_run:"demo"});
 assert.equal(recording.active,true);
@@ -158,3 +158,5 @@ console.log("PASS: resolved walking origin remains explicit");
 
 const {strokeMesh,overlayStyle}=await load("scene.js");const sm=strokeMesh(new Float32Array([0,0,0,1,0,0]),new Float32Array([1,0,0,0,1,0]));assert.equal(sm.positions.length,18);assert.equal(sm.other.length,18);assert.equal(sm.side.length,6);assert.deepEqual(Array.from(sm.side),[1,-1,-1,-1,-1,1]);assert.ok(overlayStyle("candidate-path").width>overlayStyle("motion-trail").width);assert.equal(strokeMesh(new Float32Array(6),new Float32Array(6)).positions.length,0);
 const fill=searchView.layers.find(l=>l.id==="search-fill");assert.equal(fill.primitive,"triangles");assert.equal(fill.positions.length,18);assert.ok(fill.opacity>0&&fill.opacity<1);assert.ok(liveView.layers.some(l=>l.id==="live-search-fill"));assert.ok(shiftedView.layers.some(l=>l.id==="candidate-start"));console.log("PASS: thick stroke geometry, exact region fill, and distinct route markers");
+
+const {fitRect,replayCamera,REPLAY_FPS}=await load("replay.js");assert.deepEqual(fitRect(1920,1080,0,0,640,640),[0,140,640,360]);assert.equal(fitRect(0,1080,0,0,640,640),null);assert.equal(REPLAY_FPS,8);const raw={hidden:false,naturalWidth:1920,naturalHeight:1080},analyzed={hidden:false,width:640,height:480};assert.equal(replayCamera(raw,analyzed).source,raw);assert.equal(replayCamera({...raw,hidden:true},analyzed).source,analyzed);assert.equal(replayCamera({...raw,naturalWidth:0},{...analyzed,hidden:true}),null);console.log("PASS: replay viewport selection and aspect-preserving composition");

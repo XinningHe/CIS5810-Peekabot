@@ -30,9 +30,11 @@ main{max-width:1900px;margin:auto;padding:17px 24px 20px}.toolbar{display:flex;j
 #recovery-detail,#world-note{padding:3px 12px;font-size:12px;overflow-wrap:anywhere}
 @media(max-width:700px){.workspace.map-focus{grid-template-columns:1fr!important}.workspace.map-focus .camera-pane{grid-column:1;grid-row:2}.workspace.map-focus .planning-pane{grid-column:1;grid-row:1}.workspace.map-focus .planning-pane .viewport{height:65vh}}
 
-#target-height{width:64px}#pin-status i{display:inline-block;width:10px;height:3px;margin-left:7px;vertical-align:middle}.pin-path{background:#6bcdff}.pin-region{background:#e0b866}.live-region{background:#67cdb0}
+#target-height{width:64px}#recovery-key i{display:inline-block;width:10px;height:3px;margin-left:7px;vertical-align:middle}.pin-path{background:#6bcdff}.pin-region{background:#e0b866}.live-region{background:#67cdb0}
 
 #motion-detail{padding:3px 12px;font-size:12px}#motion-key i{display:inline-block;width:10px;height:3px;margin-left:7px;vertical-align:middle}.motion-person{background:#e5eff5}.motion-raw{background:#67cdb0}.motion-prediction{background:#b0a8ff}.motion-error{background:#efba60}
 
 /* Match the distinct planning overlays, independent of physical display scale. */
-#pin-status,#motion-key{padding:3px 12px 6px;font-size:11px;color:var(--muted);gap:6px}#pin-status i,#motion-key i{width:18px;height:5px;border-radius:3px;margin-left:5px}.pin-path{background:#1accff}.pin-region{height:12px!important;border:1px solid #ffab2e;background:#ff99165a}.forecast-key{background:#c28aff}.motion-prediction{background:#b0a8ff}
+#recovery-key,#motion-key{padding:3px 12px 6px;font-size:11px;color:var(--muted);gap:6px}#recovery-key i,#motion-key i{width:18px;height:5px;border-radius:3px;margin-left:5px}.pin-path{background:#1accff}.pin-region{height:12px!important;border:1px solid #ffab2e;background:#ff99165a}.forecast-key{background:#c28aff}.motion-prediction{background:#b0a8ff}
+
+#trial-replay{width:min(100%,960px);max-height:55vh;background:#10171c;border:1px solid var(--line);border-radius:8px}#trial-replay[hidden]{display:none}
