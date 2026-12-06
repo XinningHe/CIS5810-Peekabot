@@ -7,7 +7,7 @@ const finiteXY=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite);
 export function acceptedInstruction(s,cloud,view,p){
  const b=s?.belief,q=b?.candidates?.[0];
  if(p?.status!=="running"||!p.stationary||p.frame_stale||!p.reference_token||!p.run_id||!s?.pose_current||!s.busy||s.stage!=="track"||
-    b?.status!=="PREDICTED"||!b.target_uid||b.target_uid!==p.identity?.target_uid||b.episode_id!==p.episode_id||
+    b?.status!=="PREDICTED"||!b.target_uid||b.target_uid!==p.identity?.target_uid||b.episode_id!==p.episode_id||verifiedMatch(p,b.target_uid)||
     b.map_id!==cloud?.map_id||b.planning_grid_id!==cloud?.planning_grid?.grid_id||
     !view?.layers?.some(l=>l.id==="candidate-heading")||!q||!(q.score>0)||!finiteXY(q.xy)||!Number.isFinite(q.yaw_rad)||
     !["translate","rotate"].includes(q.action)||!Array.isArray(q.path_xy)||q.path_xy.length<1||q.path_xy.length>512||!q.path_xy.every(finiteXY)||
@@ -83,7 +83,8 @@ export class ManualRecovery{
   if(!this.awaiting||!s.pose_current||view?.target!=="Observed"||b?.status!=="OBSERVED"||b.measurement_accepted!==true||
      b.target_uid!==a.instruction.target_uid||b.episode_id!==a.instruction.episode_id||!(b.time_ns>a.arrival_ns))return;
   // An accepted spatial observation is independently identity-approved.
-  this.identity(b.time_ns,b.frame_id,"accepted_spatial_observation");
+  if(a.identity_ns===null)this.identity(b.time_ns,b.frame_id,"accepted_spatial_observation");
+  else if(b.time_ns<a.identity_ns){this.event("recovery_identity_timestamp_refined",{execution_id:a.id,previous_ns:a.identity_ns,capture_ns:b.time_ns,frame_id:b.frame_id,source:"earlier_accepted_spatial_observation"});a.identity_ns=b.time_ns;}
   this.event("recovery_execution_end",{execution_id:a.id,success:true,departure_ns:a.departure_ns,arrival_ns:a.arrival_ns,
     identity_reacquired_ns:a.identity_ns,spatial_reacquired_ns:b.time_ns,frame_id:b.frame_id,transit_identity_ns:a.transit_ns,
     total_s:(b.time_ns-a.departure_ns)/1e9,after_arrival_s:(b.time_ns-a.arrival_ns)/1e9});

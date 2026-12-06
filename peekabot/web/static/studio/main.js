@@ -119,6 +119,7 @@ function renderEvidence(s){
 }
 function render(){
   const s=store.state,c=store.cloud,a=allow();
+  if(!store.online&&execution.active)execution.cancel("server_disconnected");
   if(!store.pending&&store.online&&execution.active&&!["starting","running","stopping"].includes(s.pipeline_status))execution.cancel("camera_stopped");
   const wasRecording=recorder.active;
   recorder.syncCamera(s.pipeline_status,store.online,{scene_run:s.run,camera_run:s.pipeline_run_id??null,map_id:c?.map_id,placement:placement.draft,target_height_cm:el("target-height").valueAsNumber});
@@ -153,7 +154,9 @@ function render(){
   el("pose").textContent=s.pose_current?spatial.pose:placement.confirmed?"Assumed · ready":"Unlocalized";
   el("target").textContent=spatial.target||(mode==="live"?evidence.targetLabel:"—");
   el("recovery").textContent=spatial.recovery;
+  const previousExecutionResult=execution.result;
   if(!store.pending&&store.online)execution.world(s,c,spatial,performance.now());
+  const executionCompleted=execution.result!==previousExecutionResult&&execution.result?.success;
   const shown=execution.moving?{...spatial,layers:execution.layers,detail:execution.label(performance.now()),recovery:"Executing accepted route"}:spatial;
   if(execution.active){el("recovery").textContent=execution.moving?"Executing route":"Awaiting reacquisition";if(execution.moving)el("pose").textContent="Moving · unknown";}
   renderRecovery(scene,shown);
@@ -170,6 +173,7 @@ function render(){
   const now=s.belief?.status==="OBSERVED"&&spatial.target==="Observed"?"observed":s.belief?.status==="PREDICTED"&&spatial.target?"predicted":"unknown";
   if(!execution.active&&now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready. Walk behind the obstacle.");else if(now==="predicted")cue("Target lost. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Replay available after stopping.");}
   if(now!=="predicted")announcedCandidate=false;else if(!execution.active&&s.belief?.candidates?.length&&!announcedCandidate){announcedCandidate=true;cue("Recovery viewpoint available. Check the proposed path before moving.");}
+  if(executionCompleted)cue(execution.result.message);
   lastSpatial=now;
   el("runtime").textContent=s.runtime?.atlas?.configured?"Atlas connected":"Atlas runtime unavailable";el("log").textContent=[...(c?.reconstruction?.warnings||[]),s.log||""].filter(Boolean).join("\n");
   showReadiness();renderEvidence(s);
