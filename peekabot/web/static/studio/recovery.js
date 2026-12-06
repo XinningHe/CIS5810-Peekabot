@@ -88,7 +88,7 @@ export function recoveryView(s,cloud,online){
   return result;
 }
 export function renderRecovery(scene,view){
-  const ids=["motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-fill","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","candidate-start","resolved-start","occluding-voxel","live-search-fill","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
+  const ids=["execution-path","execution-heading","execution-start","execution-resolved-start","motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-fill","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","candidate-start","resolved-start","occluding-voxel","live-search-fill","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
   for(const id of ids){const l=view.layers.find(x=>x.id===id);if(l)scene.setLayer(id,l);else scene.removeLayer(id);}
 }
 

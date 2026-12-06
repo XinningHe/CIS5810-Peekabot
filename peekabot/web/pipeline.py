@@ -670,13 +670,17 @@ class PipelineSession:
         with self._control:
             self._guard_running(run_id, epoch)
             self.motion.set_stationary(value)
+            changed_ns = time.perf_counter_ns()
             self.spatial.history.clear()
             if not value:
                 self.atlas_pose_generation += 1
                 self.atlas_feet_proxy = False
                 self.atlas_height_enabled = False
                 self.spatial.invalidate("camera_moving")
-            self._publish(prediction=None, spatial=self.spatial.view())
+            self.log.write("operator_action", action="stationarity", stationary=value,
+                           stationarity_changed_ns=changed_ns, atlas_pose_generation=self.atlas_pose_generation)
+            self._publish(prediction=None, spatial=self.spatial.view(),
+                          stationarity_changed_ns=changed_ns)
             return self.snapshot()
 
     def pose(self, epoch, position):
