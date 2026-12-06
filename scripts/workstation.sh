@@ -44,7 +44,8 @@ from pathlib import Path
 import sys
 import sysconfig
 root = Path(sys.argv[1]).resolve() / "src"
-Path(sysconfig.get_path("purelib"), "atlas-workstation.pth").write_text(str(root) + "\n")
+Path(sysconfig.get_path("purelib"), "atlas-workstation.pth").write_text(
+    "import sys; sys.path.insert(0, " + repr(str(root)) + ")\n")
 PY
 }
 
@@ -74,7 +75,8 @@ if sys.argv[2] == "geometry":
     requirements.extend(project["optional-dependencies"]["dev"])
     requirements.extend(["numpy==1.26.4", "opencv-python==4.11.0.86"])
 subprocess.run([sys.executable, "-m", "pip", "install", *requirements], check=True)
-Path(sysconfig.get_path("purelib"), "atlas-workstation.pth").write_text(str(root / "src") + "\n")
+Path(sysconfig.get_path("purelib"), "atlas-workstation.pth").write_text(
+    "import sys; sys.path.insert(0, " + repr(str(root / "src")) + ")\n")
 PY
 }
 
@@ -229,6 +231,9 @@ launch)
         exit 1
     fi
     check_python "$ATLAS_PYTHON"
+    # Existing editable installs or inherited PYTHONPATH can point at a sibling clone.
+    # Prepend the pinned source for this process and all worker subprocesses.
+    export PYTHONPATH="$atlas_root/src${PYTHONPATH:+:$PYTHONPATH}"
     bind_atlas_source "$ATLAS_PYTHON"
     if [[ -x "$MAPANYTHING_PYTHON" ]]; then bind_atlas_source "$MAPANYTHING_PYTHON"; fi
     "$ATLAS_PYTHON" - "$atlas_root" <<'PY'
