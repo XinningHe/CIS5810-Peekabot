@@ -122,7 +122,7 @@ export function worldReadiness({online,pending,status,cloud,placement,pipeline,f
  if(status?.busy&&status.stage==="track"){
   if(!status.pose_current)return {ready:false,message:"Waiting for fresh camera evidence"};
   if(status.belief?.status==="OBSERVED")return {ready:false,message:"Spatial tracking ready · walk behind obstacle"};
-  if(status.belief?.status==="PREDICTED")return {ready:false,message:"Target lost · estimating search region"};
+  if(status.belief?.status==="PREDICTED")return {ready:false,message:["innovation_rejected","no_usable_box_projection","no_usable_height_landmark","no_usable_full_body_box","footpoint_proxy_not_enabled_or_clipped"].includes(status.belief.reason)?"Identity visible · waiting for usable spatial measurement":"Target lost · estimating search region"};
   const reason=status.belief?.reason;
   if(["no_usable_box_projection","no_usable_full_body_box","no_usable_height_landmark"].includes(reason))return {ready:false,message:"Waiting for usable box geometry · keep both sides of your body in view"};
   if(reason==="footpoint_proxy_not_enabled_or_clipped")return {ready:false,message:"Stand back · full body and feet must be visible"};

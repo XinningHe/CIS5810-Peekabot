@@ -160,3 +160,10 @@ const {strokeMesh,overlayStyle}=await load("scene.js");const sm=strokeMesh(new F
 const fill=searchView.layers.find(l=>l.id==="search-fill");assert.equal(fill.primitive,"triangles");assert.equal(fill.positions.length,18);assert.ok(fill.opacity>0&&fill.opacity<1);assert.ok(liveView.layers.some(l=>l.id==="live-search-fill"));assert.ok(shiftedView.layers.some(l=>l.id==="candidate-start"));console.log("PASS: thick stroke geometry, exact region fill, and distinct route markers");
 
 const {fitRect,replayCamera,REPLAY_FPS}=await load("replay.js");assert.deepEqual(fitRect(1920,1080,0,0,640,640),[0,140,640,360]);assert.equal(fitRect(0,1080,0,0,640,640),null);assert.equal(REPLAY_FPS,8);const raw={hidden:false,naturalWidth:1920,naturalHeight:1080},analyzed={hidden:false,width:640,height:480};assert.equal(replayCamera(raw,analyzed).source,raw);assert.equal(replayCamera({...raw,hidden:true},analyzed).source,analyzed);assert.equal(replayCamera({...raw,naturalWidth:0},{...analyzed,hidden:true}),null);console.log("PASS: replay viewport selection and aspect-preserving composition");
+
+const conditioned=recoveryView({...newDemo,belief:{...newDemo.belief,search_region:{...newDemo.belief.search_region,negative_evidence_active:true,heading_xy:[1,0]}}},demoCloud,true);
+assert.match(conditioned.detail,/Visible-space exclusion active/);
+assert.match(conditioned.detail,/Heading-conditioned/);
+const rejectedSpatial=recoveryView({...newDemo,belief:{...newDemo.belief,reason:"no_usable_box_projection",search_region:null,candidates:[]}},demoCloud,true);
+assert.equal(rejectedSpatial.target,"Identity visible · position uncertain");
+assert.ok(!rejectedSpatial.layers.some(l=>["forecast","candidate-path","search-fill"].includes(l.id)));

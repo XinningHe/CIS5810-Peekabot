@@ -15,6 +15,7 @@ export function recoveryView(s,cloud,online){
   result.recovery=b.status==="OBSERVED"?"Tracking":b.simulated_robot?.state==="moving"?"Simulating":b.candidates?.length?(b.candidates[0].action==="rotate"?"Rotate in place":"Candidate available"):"Searching";
   result.detail=b.status==="PREDICTED"?(b.planning_reason||"Evaluating viewpoints"):"";
   const region=b.search_region,grid=cloud?.planning_grid;
+  const visibleRejected=estimated&&b.status==="PREDICTED"&&["innovation_rejected","no_usable_box_projection","no_usable_height_landmark","no_usable_full_body_box","footpoint_proxy_not_enabled_or_clipped"].includes(b.reason);
   if(estimated&&region?.schema==="atlas-search-region/1"&&grid&&Array.isArray(region.runs)&&region.runs.length<=100000){
     const cells=new Set(),p=[],c=[],r=grid.resolution,[ox,oy]=grid.origin,[nx,ny]=grid.shape;
     let valid=true;
@@ -34,7 +35,7 @@ export function recoveryView(s,cloud,online){
         if(y===ny-1||!cells.has(x*ny+y+1))edge([x,y+1],[x+1,y+1]);
       }
       if(p.length){const fill=[],rgb=[];for(const i of cells){const x=Math.floor(i/ny),y=i%ny,X=ox+x*r,Y=oy+y*r,z=.045;fill.push(X,Y,z,X+r,Y,z,X+r,Y+r,z,X,Y,z,X+r,Y+r,z,X,Y+r,z);for(let j=0;j<6;j++)rgb.push(1,.60,.14);}result.layers.push({id:"search-fill",primitive:"triangles",opacity:.35,positions:new Float32Array(fill),colors:new Float32Array(rgb)});result.layers.push({id:"search-region",positions:new Float32Array(p),colors:new Float32Array(c)});result.region=true;}
-      if(Number.isFinite(region.area_m2)&&Number.isFinite(region.supported_prior_mass))result.detail="Conditional region "+region.area_m2.toFixed(2)+" m² · supported prior "+Math.round(region.supported_prior_mass*100)+"% · "+result.detail;
+      if(Number.isFinite(region.area_m2)&&Number.isFinite(region.supported_prior_mass))result.detail="Conditional region "+region.area_m2.toFixed(2)+" m² · supported prior "+Math.round(region.supported_prior_mass*100)+"% · "+(region.negative_evidence_active?"Visible-space exclusion active · ":"")+(region.heading_xy?"Heading-conditioned · ":"")+result.detail;
     }
   }
   const finiteXY=v=>Array.isArray(v)&&v.length>=2&&Number.isFinite(v[0])&&Number.isFinite(v[1]);
@@ -54,6 +55,7 @@ export function recoveryView(s,cloud,online){
   if(!b.motion_diagnostics)layer("observed-trail",(b.observed_filter_trail||[]).map(p=>p.xy),[.88,.9,.91]);
   const marker=estimated&&b.status==="PREDICTED"&&b.search_policy==="map_conditioned"?b.search_region?.peak_xy:b.belief.mean;
   if(finiteXY(marker)&&!(b.status==="OBSERVED"&&movement.layers.some(l=>l.id==="person-locator"))){const [x,y]=marker;layer("target-marker",[[x-.09,y],[x+.09,y],[x,y],[x,y-.09],[x,y+.09]],b.status==="OBSERVED"?[.88,.9,.91]:[.83,.70,.49]);}
+  if(visibleRejected){result.target="Identity visible · position uncertain";result.recovery="Waiting for usable spatial measurement";result.detail="Identity matched; spatial measurement rejected. No occlusion search.";return result;}
   if(b.status==="PREDICTED"){
     const v=b.belief,m=v.mean,r=v.ellipse95_m,a=v.angle_rad;
     if(estimated&&b.search_policy==="map_conditioned"&&!result.region)result.detail="No map-supported target region · "+result.detail;
