@@ -18,7 +18,10 @@ export TORCH_HOME=${TORCH_HOME:-"$workstation/torch"}
 # Use the exact gitlink recorded by Peekabot; never switch a developer's sibling clone.
 sync_atlas() {
     local git_bin=git
-    if [[ -x "$HOME/miniforge3/bin/git" ]]; then git_bin="$HOME/miniforge3/bin/git"; fi
+    if [[ -x "$HOME/miniforge3/bin/git" ]]; then
+        git_bin="$HOME/miniforge3/bin/git"
+        export PATH="$HOME/miniforge3/bin:$PATH"
+    fi
     # Refuse local tracked/untracked edits instead of discarding them.
     if [[ -e "$atlas_checkout/.git" ]] && [[ -n $("$git_bin" -C "$atlas_checkout" status --porcelain) ]]; then
         printf 'Atlas submodule has local changes; commit or save them before updating.\n' >&2

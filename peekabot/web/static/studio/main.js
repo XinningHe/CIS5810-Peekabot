@@ -135,7 +135,7 @@ function render(){
   const shown=execution||spatial;
   if(execution){el("recovery").textContent=execution.recovery;el("pose").textContent="Moving · pose invalid";}
   const rstate=store.online?s.manual_recovery:null;
-  const validRecovery=rstate?.run_id===s.pipeline_run_id&&rstate?.scene_run===s.run&&rstate?.map_id===c?.map_id&&rstate?.grid_id===c?.planning_grid?.grid_id;
+  const validRecovery=!!rstate&&rstate.run_id===s.pipeline_run_id&&rstate.scene_run===s.run&&rstate.map_id===c?.map_id&&rstate.grid_id===c?.planning_grid?.grid_id;
   const phase=validRecovery?rstate.phase:null;
   const result=phase==="reacquired"?"Identity reacquired · "+((rstate.reacquisition_ns-rstate.departure_ns)/1e9).toFixed(1)+" s from departure":phase==="failed"?"Recovery ended":phase==="arrived"?"Arrival confirmed · awaiting identity":execution?"Executing accepted route · spatial tracking suspended":"";
   el("execution-status").textContent=result;el("execution-status").hidden=!result;
@@ -143,7 +143,8 @@ function render(){
   el("cancel-execution").hidden=!validRecovery||!recoveryActive();
   el("cancel-execution").disabled=store.pending;
   if(phase==="arrived")el("recovery").textContent="Awaiting reacquisition";
-  if(phase==="reacquired"&&lastRecoveryResult!==rstate.id){lastRecoveryResult=rstate.id;cue(result);}
+  const newRecoveryResult=phase==="reacquired"&&lastRecoveryResult!==rstate.id;
+  if(newRecoveryResult){lastRecoveryResult=rstate.id;cue(result);}
   renderRecovery(scene,shown);
   el("recovery-key").hidden=!shown.layers.some(l=>["candidate-path","candidate-heading","search-region","forecast"].includes(l.id));
   el("recovery-detail").textContent=shown.detail||"";
@@ -153,7 +154,7 @@ function render(){
   el("occlusion").textContent=shown.occlusion||"—";el("use-viewpoint").disabled=!execution||s.busy||latest?.pipeline?.stationary!==false;
 
   const now=s.belief?.status==="OBSERVED"&&spatial.target==="Observed"?"observed":s.belief?.status==="PREDICTED"&&spatial.target?"predicted":"unknown";
-  if(!recoveryActive()&&phase!=="reacquired"&&now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready. Walk behind the obstacle.");else if(now==="predicted")cue("Target lost. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Replay available after stopping.");}
+  if(!recoveryActive()&&!newRecoveryResult&&now!==lastSpatial&&mode==="live"){if(now==="observed")cue(lastSpatial==="predicted"?"Target reacquired":"Spatial tracking ready. Walk behind the obstacle.");else if(now==="predicted")cue("Target lost. Estimating search region.");else if(lastSpatial==="predicted")cue("Live estimate expired. Replay available after stopping.");}
   if(now!=="predicted")announcedCandidate=false;else if(!recoveryActive()&&s.belief?.candidates?.length&&!announcedCandidate){announcedCandidate=true;cue("Recovery viewpoint available. Check the proposed path before moving.");}
   lastSpatial=now;
   el("runtime").textContent=s.runtime?.atlas?.configured?"Atlas connected":"Atlas runtime unavailable";el("log").textContent=[...(c?.reconstruction?.warnings||[]),s.log||""].filter(Boolean).join("\n");
