@@ -168,7 +168,13 @@ def trial_archive(upload,output,scene_root,episode_root):
 def clear_exported(entries):
     removed=0
     retained=0
+    snapshots=dict(entries)
     for path,before in entries:
+        if path.name.startswith("trial-") and path.suffix==".json":
+            belief=path.with_name("beliefs-"+path.stem.removeprefix("trial-")+".jsonl")
+            if belief not in snapshots or regular(belief):
+                retained+=1
+                continue
         if not regular(path):
             continue
         if signature(path)!=before:

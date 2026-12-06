@@ -26,7 +26,7 @@ export class ExperimentRecorder{
  syncCamera(status,online=true,context={}){
   if(!online)return;
   const active=["starting","running","stopping"].includes(status);
-  this.cameraContext={...this.cameraContext,...Object.fromEntries(Object.entries(context).filter(([,v])=>v!=null))};
+  this.cameraContext={...context};
   if(active&&this.active&&this.recordingId)this.bindContext(this.recordingId,context);
   if(active&&!this.cameraActive){this.cameraActive=true;if(!this.suppressed&&!this.active)this.startData("automatic",context);}
   if(status!==this.cameraStatus){this.event("camera_status",{status,...context});this.cameraStatus=status;}

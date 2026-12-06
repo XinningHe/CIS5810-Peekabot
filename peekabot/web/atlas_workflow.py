@@ -201,7 +201,7 @@ class AtlasWorkflow:
                         status=self.result,busy=self.busy,error=self.error,log=logs,
                         completed=sorted(self.completed),camera=self.camera,scan_count=scan_count,
                         scan_live_revision=scan_live_revision,scan_source=self.scan_source,scan_selection=scan_selection,
-                        pipeline_status=p.get("status","off"),pose_current=pose_current,
+                        pipeline_status=p.get("status","off"),pipeline_run_id=p.get("run_id"),pose_current=pose_current,
                         camera_owner=self.stage if self.busy and (self.stage=="calibrate" or (self.stage=="scan" and self.scan_source!="video"))
                         else "peekabot" if self.live.alive else None,
                         runtime=self._runtime(p),

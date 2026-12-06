@@ -167,3 +167,9 @@ assert.match(conditioned.detail,/Heading-conditioned/);
 const rejectedSpatial=recoveryView({...newDemo,belief:{...newDemo.belief,reason:"no_usable_box_projection",search_region:null,candidates:[]}},demoCloud,true);
 assert.equal(rejectedSpatial.target,"Identity visible · position uncertain");
 assert.ok(!rejectedSpatial.layers.some(l=>["forecast","candidate-path","search-fill"].includes(l.id)));
+
+const distinct=new ExperimentRecorder(fakeEl);distinct.replay.start=()=>{};distinct.replay.stop=()=>{};
+distinct.syncCamera("running",true,{scene_run:"s1",camera_run:"c1"});distinct.syncCamera("off",true,{scene_run:"s1",camera_run:"c1"});
+distinct.syncCamera("starting",true,{scene_run:"s2",camera_run:null});distinct.syncCamera("running",true,{scene_run:"s2",camera_run:"c2"});distinct.syncCamera("off",true,{scene_run:"s2",camera_run:"c2"});
+assert.deepEqual([...distinct.recordings.values()].map(r=>[r.scene_run,r.camera_run]),[["s1","c1"],["s2","c2"]]);
+assert.equal(distinct.canExport,true);assert.equal(distinct.files.length,2);console.log("PASS: archive associates successive recordings with correct camera and scene");

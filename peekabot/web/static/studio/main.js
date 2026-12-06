@@ -51,7 +51,7 @@ function onPipeline(s){
  if(shouldAutoEnroll({pipeline:p,confirmed:placement.confirmed,armed:autoWorld,attemptedRun:autoEnrollRun,pending:store.pending,busy:store.state.busy})){autoEnrollRun=p.run_id;selfEnroll.arm(performance.now());recorder.event("auto_enroll_armed",{run_id:p.run_id});cue("Stand alone facing the camera. Enrolling automatically.");}
  const auto=store.pending?{}:selfEnroll.step(s,performance.now());if(auto.message)cue(auto.message,!/^Face the camera ·|^Hold still ·/.test(auto.message));if(auto.candidate)enroll(auto.candidate);
  if(autoWorld&&eligibleWorld(s))startWorld(s);
- if(p.run_id&&p.run_id!==lastRef){lastRef=p.run_id;recorder.cameraContext.camera_run=p.run_id;if(recorder.active)recorder.bindContext(recorder.recordingId,{camera_run:p.run_id});}
+ 
  recorder.event("sample",{epoch:s.epoch,pipeline:p,scene_run:store.state.run,pose:store.state.pose,belief:store.state.belief,publication:store.state.publication,ui:{camera_mode:evidence.mode,cue:lastCue,placement:placement.draft?{...placement.draft}:null,display_policy:"live_only",map_focus:el("workspace").classList.contains("map-focus"),rendered_layers:[...scene.layers.keys()],recovery_detail:el("recovery-detail").textContent}});
  if(recorder.active)recorder.render();
 }
@@ -90,7 +90,7 @@ function renderEvidence(s){
 function render(){
   const s=store.state,c=store.cloud,a=allow();
   const wasRecording=recorder.active;
-  recorder.syncCamera(s.pipeline_status,store.online,{scene_run:s.run,camera_run:latest?.pipeline?.run_id??null,map_id:c?.map_id,placement:placement.draft,target_height_cm:el("target-height").valueAsNumber});
+  recorder.syncCamera(s.pipeline_status,store.online,{scene_run:s.run,camera_run:s.pipeline_run_id??null,map_id:c?.map_id,placement:placement.draft,target_height_cm:el("target-height").valueAsNumber});
   if(!wasRecording&&recorder.active)scene.schedule();
   if(s.run!==lastRun){lastRun=s.run;el("camera").value=s.camera??0;}
   el("connection").dataset.online=String(store.online);el("connection").textContent=store.online?"Local":"Offline";
