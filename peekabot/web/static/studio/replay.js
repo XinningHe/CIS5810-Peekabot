@@ -29,7 +29,8 @@ export class TrialReplay{
   try{g.fillStyle="#11191e";g.fillRect(0,0,720,520);g.drawImage(canvas,...rect);this.mapReady=true;this.mapStamp=stamp??null;}
   catch(e){this.mapReady=false;this.mapStamp=null;this.event("replay_map_error",{message:String(e.message||e)});}
  }
- start(started,recording){
+ start(started,recording,fps=REPLAY_FPS){
+  fps=[8,15,24,30].includes(fps)?fps:REPLAY_FPS;
   if(this.current)return;
   if(this.savedBytes+[...this.finishing].reduce((n,v)=>n+v.bytes,0)>=TOTAL_LIMIT){this.status="Replay storage limit · download and clear";this.onChange();return;}
   let stream=null;
@@ -39,14 +40,14 @@ export class TrialReplay{
    const g=canvas.getContext("2d");if(!g)throw Error("Canvas drawing unavailable");
    const options={videoBitsPerSecond:1600000};
    for(const mime of ["video/webm;codecs=vp8","video/webm","video/mp4"]){if(MediaRecorder.isTypeSupported?.(mime)){options.mimeType=mime;break;}}
-   stream=canvas.captureStream(REPLAY_FPS);
-   const media=new MediaRecorder(stream,options),trial={media,stream,g,canvas,chunks:[],bytes:0,started,recording,timer:null,frames:0,cameraFrames:0,mapFrames:0,errors:0,reason:"Camera session ended"};
+   stream=canvas.captureStream(fps);
+   const media=new MediaRecorder(stream,options),trial={media,stream,g,canvas,chunks:[],bytes:0,started,recording,fps,timer:null,frames:0,cameraFrames:0,mapFrames:0,errors:0,reason:"Camera session ended"};
    this.current=trial;this.mapReady=false;this.mapStamp=null;this.status="Replay recording";
    media.ondataavailable=e=>{if(!e.data?.size)return;trial.chunks.push(e.data);trial.bytes+=e.data.size;const pending=[...this.finishing].reduce((n,v)=>n+v.bytes,0);if(trial.bytes>=TRIAL_LIMIT||this.savedBytes+pending+trial.bytes>=TOTAL_LIMIT){if(this.current===trial)this.stop("Replay storage limit");}};
    media.onstop=()=>{clearInterval(trial.timer);trial.stream.getTracks().forEach(t=>t.stop());this.finishing.delete(trial);if(this.current===trial)this.current=null;const mime=media.mimeType||"video/webm",blob=new Blob(trial.chunks,{type:mime});if(blob.size){this.savedBytes+=blob.size;this.onSaved(blob,mime.includes("mp4")?"mp4":"webm",trial.recording);}if(!this.current)this.status=blob.size?"Replay ready"+(trial.cameraFrames===0?" · no camera frames captured":"")+(trial.mapFrames===0?" · no map frames captured":"")+(trial.errors?" · capture warnings":""):"Replay empty";this.event("replay_finished",{frames:trial.frames,camera_frames:trial.cameraFrames,map_frames:trial.mapFrames,errors:trial.errors,bytes:blob.size,reason:trial.reason});this.onChange();};
    media.onerror=e=>{this.event("replay_error",{message:String(e.error?.message||"MediaRecorder error")});if(this.current===trial)this.stop("Video recorder error");};
-   this.draw(trial);media.start(1000);trial.timer=setInterval(()=>this.draw(trial),1000/REPLAY_FPS);
-   this.event("replay_start",{fps:REPLAY_FPS,width:REPLAY_WIDTH,height:REPLAY_HEIGHT,source:"displayed_camera_and_rendered_map",synchronized:false,audio:false});this.onChange();
+   this.draw(trial);media.start(1000);trial.timer=setInterval(()=>this.draw(trial),1000/fps);
+   this.event("replay_start",{fps,width:REPLAY_WIDTH,height:REPLAY_HEIGHT,source:"displayed_camera_and_rendered_map",synchronized:false,audio:false});this.onChange();
   }catch(e){stream?.getTracks().forEach(t=>t.stop());if(this.current){clearInterval(this.current.timer);this.current=null;}this.status="Replay unavailable: "+String(e.message||e);this.event("replay_error",{message:this.status});this.onChange();}
  }
  draw(t){
@@ -56,7 +57,7 @@ export class TrialReplay{
   const elapsed=Math.max(0,(performance.now()-t.started)/1000);
   try{
    g.fillStyle="#10171c";g.fillRect(0,0,1280,720);
-   text("PEEKABOT  /  LIVE TRIAL",20,30,20);text(elapsed.toFixed(2)+" s   "+new Date().toISOString(),720,30,16,"#a6b7c3");
+   text("PEEKABOT  /  "+(txt("segment-status").startsWith("Recording")?txt("segment-status"):"LIVE TRIAL"),20,30,20);text(elapsed.toFixed(2)+" s   "+new Date().toISOString(),720,30,16,"#a6b7c3");
    text("CAMERA",20,66,16);text("PLANNING MAP",548,66,16);
    const cam=replayCamera(el("raw-live"),el("live"));
    g.fillStyle="#070b0e";g.fillRect(20,80,508,520);g.fillRect(548,80,712,520);
@@ -72,7 +73,7 @@ export class TrialReplay{
  stop(reason="Camera session ended"){
   const t=this.current;if(!t)return;
   this.current=null;this.finishing.add(t);clearInterval(t.timer);t.reason=reason;
-  this.event("replay_stop",{reason,frames:t.frames,camera_frames:t.cameraFrames,map_frames:t.mapFrames,errors:t.errors});
+  this.event("replay_stop",{reason,requested_fps:t.fps,draw_fps:t.frames/Math.max(.001,(performance.now()-t.started)/1000),frames:t.frames,camera_frames:t.cameraFrames,map_frames:t.mapFrames,errors:t.errors});
   this.status="Finalizing replay";
   if(t.media.state!=="inactive")t.media.stop();else{t.stream.getTracks().forEach(track=>track.stop());this.finishing.delete(t);this.status="Replay stopped";}
   this.onChange();

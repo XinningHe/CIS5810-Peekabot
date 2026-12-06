@@ -64,6 +64,12 @@ Launch initializes/updates the pinned Atlas submodule and rebinds the existing A
 7. Record data or screen + data and download backend episode/belief logs for
    independent evaluation.
 
+## Labeled experiments and rate sweeps
+
+Start the camera once, enroll once, then choose a scenario and click Start segment before each attempt and End segment after it. The same recording retains repeated segments, approximate video seek points, latest published host capture timestamps, and frame IDs. Stop camera, download trial ZIP; each recording has a segments JSON index. Incomplete segments are explicitly marked. The composite is asynchronous, and labels are operator annotations, not accuracy ground truth.
+
+Settings exposes camera FPS requests (native, 15, 24, 30, 60) and replay FPS (8, 15, 24, 30; default 15). Change between camera runs. Drivers can ignore requests. Inference already consumes the newest camera frame without a fixed rate cap; the analyzed-image UI still publishes at 5 Hz. Live throughput shows measured capture/inference FPS, skipped source frames and p95 capture-to-evidence latency over a short rolling window; the same metrics are logged once per second. Replay FPS is independent of inference and does not create extra measurements. The 64 MiB per-replay and 128 MiB total replay limits still apply. For rate comparisons keep scene, target, model, camera resolution and pose fixed and label steady-state intervals.
+
 ## Architecture
 
 ```mermaid

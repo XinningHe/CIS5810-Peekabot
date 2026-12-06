@@ -110,6 +110,7 @@ class PipelineStartInput(EpochInput):
     stationary: StrictBool = False
     motion_policy: Literal["baseline", "gap_tolerant"] = "gap_tolerant"
     independent_preview: StrictBool = False
+    camera_fps: Literal[0, 15, 24, 30, 60] = 0
 
 
 class PipelineCommandInput(EpochInput):

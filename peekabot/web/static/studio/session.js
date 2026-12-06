@@ -1,4 +1,5 @@
 import {TrialReplay} from "./replay.js";
+import {SegmentIndex} from "./segments.js";
 import {soleCandidate} from "./target.js";
 export class SelfEnroll{
  constructor(){this.cancel();}
@@ -19,9 +20,10 @@ export class SelfEnroll{
 export class ExperimentRecorder{
  constructor(el){
   this.el=el;this.active=false;this.pending=false;this.events=[];this.urls=[];this.recorder=null;this.stream=null;this.chunks=[];this.bytes=0;this.started=0;this.reason="";
+  this.segments=new SegmentIndex();this.latestEvidence=null;this.replayRecording=null;
   this.cameraActive=false;this.suppressed=false;this.cameraStatus=null;this.part=0;this.dataBytes=0;this.savedDataBytes=0;this.savedVideoBytes=0;this.screenGeneration=0;
   this.recordings=new Map();this.files=[];this.recordingNumber=0;this.recordingId=null;this.receipt=null;this.exporting=false;this.cameraContext={};
-  this.replay=new TrialReplay(el,{event:(kind,data)=>this.event(kind,data),onSaved:(blob,ext,recording)=>{this.retain("replay",blob,ext,recording);const url=URL.createObjectURL(blob);this.urls.push(url);const video=this.el("trial-replay");if(video){video.src=url;video.hidden=false;}},onChange:()=>this.render()});
+  this.replay=new TrialReplay(el,{event:(kind,data)=>this.event(kind,data),onSaved:(blob,ext,recording)=>{this.retain("replay",blob,ext,recording);this.replayRecording=recording;const url=URL.createObjectURL(blob);this.urls.push(url);const video=this.el("trial-replay");if(video){video.src=url;video.hidden=false;}},onChange:()=>this.render()});
  }
  syncCamera(status,online=true,context={}){
   if(!online)return;
@@ -37,8 +39,26 @@ export class ExperimentRecorder{
   if(this.savedDataBytes>=96*1024*1024){this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.render();return;}
   if(this.exporting)return;
   this.recordingId=++this.recordingNumber;this.recordings.set(this.recordingId,{recording:this.recordingId,scene_run:null,camera_run:null});this.bindContext(this.recordingId,{...this.cameraContext,...context});this.receipt=null;
+  this.segments=new SegmentIndex();this.latestEvidence=null;
   this.suppressed=false;this.started=performance.now();this.events=[];this.dataBytes=0;this.part=1;this.active=true;this.reason="";
-  this.event("start",{schema:"peekabot-ui-log/2",origin,sample_rate:"UI poll only",...context});this.replay.start(this.started,this.recordingId);this.render();
+  this.event("start",{schema:"peekabot-ui-log/2",origin,sample_rate:"UI poll only",...context});this.replay.start(this.started,this.recordingId,Number(this.el("replay-fps")?.value)||8);this.render();
+ }
+ updateEvidence(p){
+  if(p?.status==="running"&&!p.frame_stale&&Number.isFinite(p.t_capture_ns)&&p.run_id===this.recordings.get(this.recordingId)?.camera_run)this.latestEvidence={camera_run:p.run_id,capture_ns:p.t_capture_ns,frame_id:p.frame_id,performance:p.performance??null};
+  else if(p?.status!=="running"||p?.frame_stale)this.latestEvidence=null;
+ }
+ anchor(){return this.latestEvidence?{...this.latestEvidence,replay_s:Math.max(0,(performance.now()-this.started)/1000),utc:new Date().toISOString()}:null;}
+ startSegment(label){
+  if(!this.active||!this.segments.start(label,this.anchor()))return;
+  this.event("segment_start",this.segments.open);this.render();
+ }
+ endSegment(complete=true){
+  const entry=this.segments.end(this.anchor(),complete);if(!entry)return;
+  this.event("segment_end",entry);this.render();
+ }
+ saveSegments(){
+  if(this.segments.open)this.endSegment(false);
+  if(this.segments.entries.length)this.retain("segments",new Blob([JSON.stringify({schema:"peekabot-segments/1",recording:this.recordingId,boundary_note:"Latest published capture timestamp and approximate composite video time; operator labels, not ground truth",segments:this.segments.entries},null,2)],{type:"application/json"}),"json",this.recordingId);
  }
  event(kind,data){
   if(!this.active)return;
@@ -47,7 +67,7 @@ export class ExperimentRecorder{
   catch(e){line=JSON.stringify({kind:"serialization_error",data:{event:kind,message:String(e)}})+"\n";}
   const size=new TextEncoder().encode(line).length;
   if(size>8*1024*1024||this.savedDataBytes+this.dataBytes+size>96*1024*1024){
-   this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.active=false;this.flushData();this.replay.stop(this.reason);this.stopScreen(this.reason);return;
+   this.reason="Data storage limit · download and clear recordings";this.suppressed=true;this.active=false;this.saveSegments();this.flushData();this.replay.stop(this.reason);this.stopScreen(this.reason);return;
   }
   if(this.events.length>=2500||this.dataBytes+size>8*1024*1024)this.flushData();
   this.events.push(line);this.dataBytes+=size;
@@ -129,7 +149,7 @@ export class ExperimentRecorder{
  stop(reason="Stopped by operator",suppress=true){
   if(suppress)this.suppressed=true;
   this.replay.stop(reason);
-  if(this.active){this.event("stop",{reason});this.active=false;this.flushData();}
+  if(this.active){this.saveSegments();this.event("stop",{reason});this.active=false;this.flushData();}
   this.reason=reason;this.stopScreen(reason);this.render();
  }
  async clear(){
@@ -144,6 +164,7 @@ export class ExperimentRecorder{
   }
   const video=this.el("trial-replay");if(video){video.pause?.();video.removeAttribute?.("src");video.load?.();video.hidden=true;}this.replay.clear();
   for(const url of this.urls)URL.revokeObjectURL(url);
+  this.segments=new SegmentIndex();this.latestEvidence=null;this.replayRecording=null;
   this.urls=[];this.files=[];this.recordings.clear();this.receipt=null;this.recordingId=null;this.events=[];this.chunks=[];this.dataBytes=0;this.bytes=0;this.savedDataBytes=0;this.savedVideoBytes=0;this.el("record-downloads").replaceChildren();this.reason+=" · Browser recordings cleared";this.render();
  }
  render(){
@@ -156,6 +177,13 @@ export class ExperimentRecorder{
   e("record-clear").disabled=this.active||this.cameraActive||this.pending||!!this.recorder||this.replay.busy||this.exporting||!this.receipt;
   e("record-status").textContent=this.active?"Data recording · "+Math.round((performance.now()-this.started)/1000)+"s"+(this.recorder?" · Screen on":this.pending?" · Screen permission pending":"")+(this.reason?" · "+this.reason:""):this.reason||"Automatic data recording on camera start";
   if(this.replay.status)e("record-status").textContent+=" · "+this.replay.status;
+  if(e("segment-start"))e("segment-start").disabled=!this.active||!this.latestEvidence||!!this.segments.open;
+  if(e("segment-end"))e("segment-end").disabled=!this.active||!this.segments.open;
+  if(e("segment-status"))e("segment-status").textContent=this.segments.open?"Recording "+this.segments.open.label+" #"+this.segments.open.id:this.segments.entries.length+" labeled segments";
+  const list=e("segment-list");
+  if(list&&typeof document!=="undefined"&&list.replaceChildren){
+   list.replaceChildren(...this.segments.entries.map(v=>{const b=document.createElement("button");b.textContent=v.id+" · "+v.label+" · "+v.start.replay_s.toFixed(1)+"s"+(v.complete?"":" (incomplete)");b.disabled=this.replayRecording!==this.recordingId;b.onclick=()=>{const video=e("trial-replay");video.currentTime=v.start.replay_s;};return b;}));
+  }
  }
 }
 

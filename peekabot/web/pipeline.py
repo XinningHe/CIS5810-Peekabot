@@ -22,6 +22,8 @@ from peekabot.recovery.controller import RecoveryController
 from peekabot.recovery.episode import EpisodeLog, json_value
 from peekabot.recovery.floor import SpatialSession
 from peekabot.web.manual_recovery import ManualRecovery
+from peekabot.web.rate_meter import RateMeter
+import math
 from peekabot.recovery.identity_bridge import IdentityRecoveryBridge
 from peekabot.recovery.motion_bridge import MotionObservationBridge
 
@@ -41,6 +43,7 @@ class PipelineConfig:
     stationary: bool = False
     motion_policy: str = "gap_tolerant"
     independent_preview: bool = False
+    camera_fps: int = 0
 
 
 class RealPipelineRuntime:
@@ -89,6 +92,9 @@ class RealPipelineRuntime:
                 raise RuntimeError(
                     "Camera/video could not open; check source and OS camera permission"
                 )
+            fps_set = None
+            if config.source == "webcam" and config.camera_fps:
+                fps_set = bool(self.capture.set(cv2.CAP_PROP_FPS, config.camera_fps))
             self.fps = self.capture.get(cv2.CAP_PROP_FPS)
             if config.source == "video" and not 0 < self.fps < 1000:
                 raise ValueError(
@@ -116,6 +122,9 @@ class RealPipelineRuntime:
                 identity_device=backend.resolved_device,
                 detector_device=self.detector.resolved_device,
                 requested_device=config.device,
+                requested_camera_fps=config.camera_fps,
+                reported_camera_fps=self.fps if math.isfinite(self.fps) else None,
+                camera_fps_set_accepted=fps_set,
                 identity_checkpoint_sha256=backend.checkpoint_sha256,
             )
         except BaseException:
@@ -364,6 +373,7 @@ class PipelineSession:
                 self.log.write("models_ready", **runtime.metadata)
                 self._publish(status="running", model_metadata=runtime.metadata)
             index = 0
+            meter = RateMeter()
             while not self._stop.is_set():
                 began = self.clock()
                 bgr = runtime.read()
@@ -403,7 +413,9 @@ class PipelineSession:
                             frame.rgb,
                         )
                     )
+                detect_start = time.perf_counter_ns()
                 result, tracks = runtime.observations(frame)
+                detect_ms = (time.perf_counter_ns()-detect_start)/1e6
                 with self._control:
                     if self._stop.is_set():
                         break
@@ -426,11 +438,13 @@ class PipelineSession:
                         if self.config.source == "video"
                         else None,
                     )
+                    identity_start = time.perf_counter_ns()
                     evidence, accepted, _ = self.identity.update(
                         frame,
                         tracks,
                         upstream_available=result.status is DetectorStatus.OK,
                     )
+                    identity_ms = (time.perf_counter_ns()-identity_start)/1e6
                     self.manual_recovery.observe(self.log, stamp, index, accepted, self.identity.memory.target_uid)
                     spatial_accepted = accepted if self.manual_recovery.spatial_frame_allowed(stamp) else None
                     # Export every analyzed frame, not the independent raw preview.
@@ -450,6 +464,12 @@ class PipelineSession:
                         frame, spatial_accepted, self.motion.stationary, motion_stamp
                     )
                     self.log.write("spatial", **spatial)
+                    rates = meter.observe(stamp,time.perf_counter_ns(),
+                        runtime.preview_sequence if getattr(runtime,"preview",None) is not None else None,
+                        detect_ms,identity_ms)
+                    if rates is not None:
+                        self.log.write("performance", **rates)
+                        self._publish(performance=rates)
                     # Publish at the browser's 5 Hz cadence. Retaining only
                     # every raw camera frame would evict a clicked image before
                     # a human could react on fast cameras. Inference/evidence

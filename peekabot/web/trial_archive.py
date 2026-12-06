@@ -133,14 +133,14 @@ def trial_archive(upload,output,scene_root,episode_root):
             if not isinstance(f,dict):
                 raise ValueError("Invalid recording file")
             n,kind,ext,size=(f.get(k) for k in ("recording","kind","ext","size"))
-            if type(n)is not int or n not in groups or (kind,ext) not in (("ui","jsonl"),("replay","webm"),("replay","mp4"),("screen","webm"),("screen","mp4")) or type(size)is not int or not 0<size<=MAX_UPLOAD:
+            if type(n)is not int or n not in groups or (kind,ext) not in (("ui","jsonl"),("replay","webm"),("replay","mp4"),("screen","webm"),("screen","mp4"),("segments","json")) or type(size)is not int or not 0<size<=MAX_UPLOAD:
                 raise ValueError("Invalid recording file")
             total+=size
             if total>MAX_UPLOAD-MAX_HEADER:
                 raise ValueError("Browser recordings exceed export limit")
             name=f"recording-{n:04d}/{kind}-{i:04d}.{ext}"
             info=zipfile.ZipInfo(name)
-            info.compress_type=zipfile.ZIP_DEFLATED if ext=="jsonl" else zipfile.ZIP_STORED
+            info.compress_type=zipfile.ZIP_DEFLATED if ext in ("jsonl","json") else zipfile.ZIP_STORED
             with z.open(info,"w",force_zip64=True) as dst:
                 copy_bytes(src,dst,size)
             e.included.append(name)
