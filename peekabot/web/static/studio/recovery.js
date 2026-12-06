@@ -88,7 +88,7 @@ export function recoveryView(s,cloud,online){
   return result;
 }
 export function renderRecovery(scene,view){
-  const ids=["motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-fill","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","candidate-start","resolved-start","occluding-voxel","live-search-fill","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
+  const ids=["execution-route","execution-destination","motion-trail","person-locator","motion-measurement","motion-forecast","forecast-error","live-motion-trail","live-person-locator","live-motion-measurement","live-motion-forecast","live-forecast-error","search-fill","search-region","observed-trail","target-marker","uncertainty","forecast","simulated-path","candidate-path","candidate-heading","candidate-start","resolved-start","occluding-voxel","live-search-fill","live-search-region","live-uncertainty","live-target-marker","live-observed-trail","live-forecast"];
   for(const id of ids){const l=view.layers.find(x=>x.id===id);if(l)scene.setLayer(id,l);else scene.removeLayer(id);}
 }
 
@@ -106,4 +106,19 @@ export function demoPresentation(pinned,live,showLive){
    }
  }
  return {...pinned.view,layers,recovery:"Proposal pinned",detail:"Pinned at frame "+pinned.frame+" · "+pinned.view.detail+" · Live: "+(live.target||"no current spatial belief")};
+}
+
+/** Accepted execution instruction; never mix it with live spatial predictions. */
+export function executionView(r,cloud,run,sceneRun,online){
+ if(!online||r?.phase!=="moving"||r.run_id!==run||r.scene_run!==sceneRun||r.map_id!==cloud?.map_id||r.grid_id!==cloud?.planning_grid?.grid_id)return null;
+ const q=r.candidate, valid=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite);
+ if(!q||!valid(q.xy)||!Number.isFinite(q.yaw_rad))return null;
+ const color=[.35,.85,.55], layers=[], line=(id,points)=>{
+  const positions=[],colors=[];for(let i=1;i<points.length;i++){positions.push(...points[i-1],.10,...points[i],.10);colors.push(...color,...color);}
+  if(positions.length)layers.push({id,positions:new Float32Array(positions),colors:new Float32Array(colors)});
+ };
+ if(Array.isArray(q.path_xy)&&q.path_xy.length<=512&&q.path_xy.every(valid))line("execution-route",q.path_xy);
+ const [x,y]=q.xy,a=q.yaw_rad;
+ line("execution-destination",[[x-.12,y],[x+.12,y],[x,y],[x,y-.12],[x,y+.12],[x,y],[x+.35*Math.cos(a),y+.35*Math.sin(a)]]);
+ return {pose:"Moving",target:null,recovery:"Executing accepted route",detail:"Execution instruction · frozen destination and route · spatial estimation suspended. Confirm actual pose after arrival.",layers};
 }
